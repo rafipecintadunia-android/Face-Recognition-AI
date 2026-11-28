@@ -1,55 +1,219 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Face Recognition AI</title>
-  <script defer src="https://jsdelivr.net"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <style>
-    body { font-family: sans-serif; background: #121212; color: #fff; text-align: center; margin: 0; padding: 15px; }
-    .container { position: relative; display: inline-block; margin-top: 10px; }
-    video { border-radius: 12px; width: 100%; max-width: 400px; background: #000; }
-    canvas { position: absolute; top: 0; left: 0; }
-    #status { color: #00e676; font-weight: bold; margin: 10px 0; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #111;
+      color: #fff;
+      margin: 0;
+      padding: 16px;
+      text-align: center;
+    }
+    #status {
+      margin: 12px 0;
+      padding: 10px;
+      border-radius: 8px;
+      background: #222;
+      font-size: 14px;
+    }
+    .stage {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+    }
+    video, canvas {
+      max-width: 100%;
+      border-radius: 10px;
+      background: #000;
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    .controls {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+    input, button {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      font-size: 14px;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
   <h2>Face Recognition AI</h2>
-  <p id="status">Memuat model AI, harap tunggu...</p>
-  <div class="container">
-    <video id="video" autoplay muted playsinline></video>
+  <div id="status">Memuat model AI, harap tunggu...</div>
+
+  <div class="stage">
+    <video id="video" autoplay muted playsinline width="360" height="270"></video>
+    <canvas id="overlay" width="360" height="270"></canvas>
   </div>
+
+  <div class="controls">
+    <button id="btnStart" disabled>Mulai Kamera</button>
+    <input id="labelInput" type="text" placeholder="Nama orang..." />
+    <button id="btnRegister" disabled>Daftarkan Wajah</button>
+    <button id="btnRecognize" disabled>Kenali Wajah</button>
+  </div>
+
   <script>
-    const video = document.getElementById('video');
-    const statusText = document.getElementById('status');
-    const MODEL_URL = 'https://github.io';
+    const statusEl = document.getElementById('status');
+    const videoEl = document.getElementById('video');
+    const canvasEl = document.getElementById('overlay');
+    const btnStart = document.getElementById('btnStart');
+    const btnRegister = document.getElementById('btnRegister');
+    const btnRecognize = document.getElementById('btnRecognize');
+    const labelInput = document.getElementById('labelInput');
 
-    Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
-    ]).then(startVideo).catch(err => statusText.innerText = "Gagal memuat model: " + err);
+    const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+    let labeledDescriptors = [];
+    let recognizeTimer = null;
+    let stream = null;
 
-    function startVideo() {
-      statusText.innerText = "Mengaktifkan kamera...";
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
-        .then(stream => { video.srcObject = stream; statusText.innerText = "AI Aktif! Arahkan wajah ke kamera."; })
-        .catch(err => statusText.innerText = "Izin kamera ditolak: " + err);
+    function setStatus(msg) {
+      statusEl.textContent = msg;
     }
 
-    video.addEventListener('play', () => {
-      const canvas = faceapi.createCanvasFromMedia(video);
-      document.querySelector('.container').append(canvas);
-      const displaySize = { width: video.clientWidth, height: video.clientHeight };
-      faceapi.matchDimensions(canvas, displaySize);
-      setInterval(async () => {
-        const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceExpressions();
-        const resized = faceapi.resizeResults(detections, displaySize);
-        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-        faceapi.draw.drawDetections(canvas, resized);
-        faceapi.draw.drawFaceExpressions(canvas, resized);
-      }, 200);
-    });
+    async function loadModels() {
+      try {
+        if (typeof faceapi === 'undefined') {
+          throw new Error('Pustaka face-api.js tidak termuat (cek koneksi internet).');
+        }
+        setStatus('Memuat model deteksi & pengenalan wajah...');
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+        ]);
+        setStatus('Model AI siap. Tekan "Mulai Kamera".');
+        btnStart.disabled = false;
+      } catch (err) {
+        setStatus('Gagal memuat model AI: ' + (err && err.message ? err.message : err));
+      }
+    }
+
+    async function startCamera() {
+      try {
+        if (stream) {
+          stream.getTracks().forEach(t => t.stop());
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        canvasEl.width = videoEl.videoWidth || 360;
+        canvasEl.height = videoEl.videoHeight || 270;
+        btnRegister.disabled = false;
+        btnRecognize.disabled = false;
+        setStatus('Kamera aktif. Masukkan nama lalu tekan "Daftarkan Wajah" atau "Kenali Wajah".');
+      } catch (err) {
+        setStatus('Gagal mengakses kamera: ' + (err && err.message ? err.message : err));
+      }
+    }
+
+    async function registerFace() {
+      const name = labelInput.value.trim();
+      if (!name) {
+        setStatus('Isi nama terlebih dahulu sebelum mendaftarkan wajah.');
+        return;
+      }
+      setStatus('Mendeteksi wajah untuk "' + name + '"...');
+      const detection = await faceapi
+        .detectSingleFace(videoEl, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!detection) {
+        setStatus('Wajah tidak terdeteksi. Arahkan wajah ke kamera dengan pencahayaan cukup.');
+        return;
+      }
+
+      const existing = labeledDescriptors.find(d => d.label === name);
+      if (existing) {
+        existing.descriptors.push(detection.descriptor);
+      } else {
+        labeledDescriptors.push(new faceapi.LabeledFaceDescriptors(name, [detection.descriptor]));
+      }
+      setStatus('Wajah "' + name + '" berhasil didaftarkan (' + labeledDescriptors.length + ' orang terdaftar).');
+    }
+
+    function toggleRecognize() {
+      if (recognizeTimer) {
+        clearInterval(recognizeTimer);
+        recognizeTimer = null;
+        btnRecognize.textContent = 'Kenali Wajah';
+        const ctx = canvasEl.getContext('2d');
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+        setStatus('Pengenalan wajah dihentikan.');
+        return;
+      }
+
+      if (labeledDescriptors.length === 0) {
+        setStatus('Belum ada wajah terdaftar. Daftarkan minimal 1 wajah terlebih dahulu.');
+        return;
+      }
+
+      const matcher = new faceapi.FaceMatcher(labeledDescriptors, 0.6);
+      btnRecognize.textContent = 'Hentikan';
+      setStatus('Sedang mengenali wajah...');
+
+      recognizeTimer = setInterval(async () => {
+        const detections = await faceapi
+          .detectAllFaces(videoEl, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+
+        const resized = faceapi.resizeResults(detections, {
+          width: canvasEl.width,
+          height: canvasEl.height
+        });
+
+        const ctx = canvasEl.getContext('2d');
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+        resized.forEach(det => {
+          const match = matcher.findBestMatch(det.descriptor);
+          const box = det.detection.box;
+          ctx.strokeStyle = match.label === 'unknown' ? '#ef4444' : '#22c55e';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+          ctx.fillStyle = '#000';
+          ctx.fillRect(box.x, Math.max(0, box.y - 22), box.width, 22);
+          ctx.fillStyle = '#fff';
+          ctx.font = '14px sans-serif';
+          ctx.fillText(match.toString(), box.x + 4, Math.max(15, box.y - 6));
+        });
+      }, 400);
+    }
+
+    btnStart.addEventListener('click', startCamera);
+    btnRegister.addEventListener('click', registerFace);
+    btnRecognize.addEventListener('click', toggleRecognize);
+    window.addEventListener('DOMContentLoaded', loadModels);
   </script>
 </body>
 </html>
+
