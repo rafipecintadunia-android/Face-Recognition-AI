@@ -38,8 +38,11 @@ jobs:
       - name: Install Dependencies
         run: npm install
 
-      - name: Sync Capacitor
-        run: npx cap sync android
+         - name: Install & Sync Android
+     run: |
+       npm install
+       npx cap sync android
+
 
       - name: Build APK
         run: |
