@@ -1,14 +1,11 @@
 
+name: Build Face Recognition AI APK
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
 
 jobs:
   build:
@@ -26,6 +23,8 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -35,10 +34,6 @@ jobs:
             platform-tools
             platforms;android-35
             build-tools;35.0.0
-
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Install Dependencies
         run: npm install
