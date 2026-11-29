@@ -34,6 +34,20 @@
       font-weight: bold;
       margin: 12px 0;
     }
+    #switchCamBtn {
+      margin-top: 16px;
+      padding: 12px 22px;
+      font-size: 16px;
+      font-weight: bold;
+      color: #ffffff;
+      background: #2563eb;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    #switchCamBtn:active {
+      background: #1d4ed8;
+    }
   </style>
 </head>
 <body>
@@ -43,30 +57,54 @@
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
+  <div>
+    <button id="switchCamBtn" type="button">Ganti ke Kamera Belakang</button>
+  </div>
 
   <script>
     const statusEl = document.getElementById('status');
     const videoEl = document.getElementById('video');
     const canvasEl = document.getElementById('overlay');
+    const switchBtn = document.getElementById('switchCamBtn');
 
-    async function startCamera() {
+    let currentFacingMode = 'user';
+    let currentStream = null;
+
+    async function startCamera(facingMode) {
       try {
+        if (currentStream) {
+          currentStream.getTracks().forEach((track) => track.stop());
+        }
+        statusEl.textContent = 'Mengaktifkan kamera...';
+
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' },
+          video: { facingMode: { ideal: facingMode } },
           audio: false
         });
+        currentStream = stream;
         videoEl.srcObject = stream;
+
         videoEl.onloadedmetadata = () => {
           canvasEl.width = videoEl.videoWidth;
           canvasEl.height = videoEl.videoHeight;
-          statusEl.textContent = 'Kamera aktif - mendeteksi wajah';
+          const labelKamera = facingMode === 'user' ? 'Depan' : 'Belakang';
+          statusEl.textContent = `Kamera ${labelKamera} aktif - mendeteksi wajah`;
+          switchBtn.textContent =
+            facingMode === 'user'
+              ? 'Ganti ke Kamera Belakang'
+              : 'Ganti ke Kamera Depan';
         };
       } catch (err) {
         statusEl.textContent = 'Gagal memuat kamera: ' + err.message;
       }
     }
 
-    window.addEventListener('DOMContentLoaded', startCamera);
+    switchBtn.addEventListener('click', () => {
+      currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+      startCamera(currentFacingMode);
+    });
+
+    window.addEventListener('DOMContentLoaded', () => startCamera(currentFacingMode));
   </script>
 </body>
 </html>
