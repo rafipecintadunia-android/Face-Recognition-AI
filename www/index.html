@@ -1,82 +1,72 @@
-cat << 'SH' > ~/bikin_index.sh
-#!/data/data/com.termux/files/usr/bin/bash
-set -e
-
-mkdir -p ~/Face-Recognition-AI
-
-cat << 'HTML' > ~/Face-Recognition-AI/index.html
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Face Recognition AI</title>
-  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <style>
-    body { font-family: sans-serif; background: #121212; color: #fff; text-align: center; margin: 0; padding: 16px; }
-    .container { position: relative; display: inline-block; margin-top: 12px; }
-    video { border-radius: 12px; width: 100%; max-width: 480px; background: #000; }
-    canvas { position: absolute; top: 0; left: 0; }
-    #status { color: #4ade80; font-weight: bold; margin: 10px 0; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #111827;
+      color: #f9fafb;
+      font-family: sans-serif;
+      text-align: center;
+    }
+    .container {
+      position: relative;
+      display: inline-block;
+      max-width: 480px;
+      width: 100%;
+    }
+    video, canvas {
+      width: 100%;
+      border-radius: 12px;
+      display: block;
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    #status {
+      color: #4ade80;
+      font-weight: bold;
+      margin: 12px 0;
+    }
   </style>
 </head>
 <body>
-  <h2>Face Recognition AI</h2>
-  <p id="status">Memuat model AI, harap tunggu...</p>
+  <h1>Face Recognition AI</h1>
+  <div id="status">Memuat kamera...</div>
   <div class="container">
-    <video id="video" autoplay muted playsinline></video>
+    <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
-  <script>
-    const video = document.getElementById('video');
-    const canvas = document.getElementById('overlay');
-    const statusEl = document.getElementById('status');
-    const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
-    async function startApp() {
+  <script>
+    const statusEl = document.getElementById('status');
+    const videoEl = document.getElementById('video');
+    const canvasEl = document.getElementById('overlay');
+
+    async function startCamera() {
       try {
-        await Promise.all([
-          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL)
-        ]);
-        statusEl.textContent = 'Model siap, mengaktifkan kamera...';
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: 'user' },
           audio: false
         });
-        video.srcObject = stream;
-        video.addEventListener('play', () => {
-          statusEl.textContent = 'Kamera aktif — mendeteksi wajah';
-          const displaySize = { width: video.clientWidth, height: video.clientHeight };
-          faceapi.matchDimensions(canvas, displaySize);
-          setInterval(async () => {
-            if (video.paused || video.ended) return;
-            const detections = await faceapi
-              .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
-              .withFaceLandmarks();
-            const resized = faceapi.resizeResults(detections, displaySize);
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            faceapi.draw.drawDetections(canvas, resized);
-          }, 150);
-        });
+        videoEl.srcObject = stream;
+        videoEl.onloadedmetadata = () => {
+          canvasEl.width = videoEl.videoWidth;
+          canvasEl.height = videoEl.videoHeight;
+          statusEl.textContent = 'Kamera aktif - mendeteksi wajah';
+        };
       } catch (err) {
-        statusEl.textContent = 'Gagal memuat/kamera: ' + err.message;
+        statusEl.textContent = 'Gagal memuat kamera: ' + err.message;
       }
     }
 
-    window.addEventListener('DOMContentLoaded', startApp);
+    window.addEventListener('DOMContentLoaded', startCamera);
   </script>
 </body>
 </html>
-HTML
-
-echo "index.html berhasil dibuat:"
-head -n 5 ~/Face-Recognition-AI/index.html
-echo "---"
-tail -n 3 ~/Face-Recognition-AI/index.html
-SH
-
-chmod +x ~/bikin_index.sh
-~/bikin_index.sh
-~/push_facedetect.sh
