@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.0.0"
+  },
+  "scripts": {
+    "cek": "node scripts/runModul.js"
   }
 }
