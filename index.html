@@ -1,10 +1,3 @@
-cat << 'SH' > ~/bikin_index.sh
-#!/data/data/com.termux/files/usr/bin/bash
-set -e
-
-mkdir -p ~/Face-Recognition-AI
-
-cat << 'HTML' > ~/Face-Recognition-AI/index.html
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -69,14 +62,3 @@ cat << 'HTML' > ~/Face-Recognition-AI/index.html
   </script>
 </body>
 </html>
-HTML
-
-echo "index.html berhasil dibuat:"
-head -n 5 ~/Face-Recognition-AI/index.html
-echo "---"
-tail -n 3 ~/Face-Recognition-AI/index.html
-SH
-
-chmod +x ~/bikin_index.sh
-~/bikin_index.sh
-~/push_facedetect.sh
