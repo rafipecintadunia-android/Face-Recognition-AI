@@ -3,6 +3,7 @@ package com.example.facedetectandroid
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Button
 import android.util.Log
 import android.widget.TextView
 import android.widget.Toast
@@ -20,6 +21,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
+    private var lensFacing = CameraSelector.DEFAULT_FRONT_CAMERA
+
 
     private lateinit var previewView: PreviewView
     private lateinit var tvStatus: TextView
@@ -27,7 +30,16 @@ class MainActivity : AppCompatActivity() {
 
     private val requestPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            if (isGranted) startCamera()
+            if (isGranted) 
+        findViewById<Button>(R.id.btnSwitchCamera)?.setOnClickListener {
+            lensFacing = if (lensFacing == CameraSelector.DEFAULT_FRONT_CAMERA) {
+                CameraSelector.DEFAULT_BACK_CAMERA
+            } else {
+                CameraSelector.DEFAULT_FRONT_CAMERA
+            }
+            startCamera()
+        }
+        startCamera()
             else Toast.makeText(this, "Izin kamera ditolak", Toast.LENGTH_SHORT).show()
         }
 
@@ -70,7 +82,7 @@ class MainActivity : AppCompatActivity() {
 
             try {
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, imageAnalysis)
+                cameraProvider.bindToLifecycle(this, lensFacing, preview, imageAnalysis)
             } catch (e: Exception) {
                 Log.e("FaceDetect", "Gagal membuka kamera", e)
             }
