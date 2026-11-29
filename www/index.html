@@ -34,10 +34,16 @@
       font-weight: bold;
       margin: 12px 0;
     }
-    #switchCamBtn {
+    .controls {
       margin-top: 16px;
-      padding: 12px 22px;
-      font-size: 16px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 12px 20px;
+      font-size: 15px;
       font-weight: bold;
       color: #ffffff;
       background: #2563eb;
@@ -45,7 +51,7 @@
       border-radius: 10px;
       cursor: pointer;
     }
-    #switchCamBtn:active {
+    button:active {
       background: #1d4ed8;
     }
   </style>
@@ -57,7 +63,7 @@
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
-  <div>
+  <div class="controls">
     <button id="switchCamBtn" type="button">Ganti ke Kamera Belakang</button>
   </div>
 
@@ -69,42 +75,82 @@
 
     let currentFacingMode = 'user';
     let currentStream = null;
+    let cameras = [];
+    let currentIndex = 0;
 
-    async function startCamera(facingMode) {
+    function stopCurrentStream() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((track) => track.stop());
+        currentStream = null;
+      }
+    }
+
+    async function refreshCameras() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      cameras = devices.filter((d) => d.kind === 'videoinput');
+      return cameras;
+    }
+
+    async function openByFacing(facingMode) {
+      return navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } },
+        audio: false
+      });
+    }
+
+    async function openByDeviceId(deviceId) {
+      return navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId } },
+        audio: false
+      });
+    }
+
+    async function startCamera(targetMode) {
       try {
-        if (currentStream) {
-          currentStream.getTracks().forEach((track) => track.stop());
-        }
+        stopCurrentStream();
         statusEl.textContent = 'Mengaktifkan kamera...';
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facingMode } },
-          audio: false
-        });
+        let stream;
+        if (targetMode === 'next-device') {
+          await refreshCameras();
+          if (cameras.length > 1) {
+            currentIndex = (currentIndex + 1) % cameras.length;
+            stream = await openByDeviceId(cameras[currentIndex].deviceId);
+          } else {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            stream = await openByFacing(currentFacingMode);
+          }
+        } else {
+          stream = await openByFacing(targetMode);
+        }
+
         currentStream = stream;
         videoEl.srcObject = stream;
+        await refreshCameras();
+
+        const activeTrack = stream.getVideoTracks()[0];
+        const label = (activeTrack && activeTrack.label) ? activeTrack.label : '';
+        const isBack = /back|rear|environment|belakang|0/i.test(label) || currentFacingMode === 'environment';
 
         videoEl.onloadedmetadata = () => {
           canvasEl.width = videoEl.videoWidth;
           canvasEl.height = videoEl.videoHeight;
-          const labelKamera = facingMode === 'user' ? 'Depan' : 'Belakang';
-          statusEl.textContent = `Kamera ${labelKamera} aktif - mendeteksi wajah`;
-          switchBtn.textContent =
-            facingMode === 'user'
-              ? 'Ganti ke Kamera Belakang'
-              : 'Ganti ke Kamera Depan';
+          statusEl.textContent = `Kamera aktif (${label || (isBack ? 'Belakang' : 'Depan')}) - mendeteksi wajah`;
+          switchBtn.textContent = isBack ? 'Ganti ke Kamera Depan' : 'Ganti ke Kamera Belakang';
         };
       } catch (err) {
-        statusEl.textContent = 'Gagal memuat kamera: ' + err.message;
+        statusEl.textContent = 'Gagal ganti kamera: ' + err.message;
       }
     }
 
     switchBtn.addEventListener('click', () => {
       currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-      startCamera(currentFacingMode);
+      startCamera('next-device');
     });
 
-    window.addEventListener('DOMContentLoaded', () => startCamera(currentFacingMode));
+    window.addEventListener('DOMContentLoaded', async () => {
+      await startCamera('user');
+    });
   </script>
 </body>
 </html>
