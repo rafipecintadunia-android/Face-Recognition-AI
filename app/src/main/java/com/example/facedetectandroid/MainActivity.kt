@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                     if (faces.isEmpty()) {
                         tvStatus.text = "Wajah tidak terdeteksi"
                     } else {
-                        val smileProb = faces.smilingProbability ?: 0f
+                        val smileProb = faces[0].smilingProbability ?: 0f
                         val isSmiling = if (smileProb > 0.5f) "Tersenyum" else "Netral"
                         tvStatus.text = "Terdeteksi ${faces.size} wajah | Status: $isSmiling"
                     }
