@@ -1,5 +1,15 @@
-{
-  "appId": "com.rafi.facerecognition",
-  "appName": "Face Recognition AI",
-  "webDir": "www"
-}
+import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: 'com.rafi.facerecognition',
+  appName: 'Face Recognition AI',
+  webDir: 'www',
+  server: {
+    androidScheme: 'https'
+  },
+  android: {
+    allowMixedContent: true
+  }
+};
+
+export default config;
