@@ -1,2 +1,2 @@
-# Face Recognition AI
-# Face-Recognition-AI
+# FaceDetectAndroid
+Android face detection camera app
