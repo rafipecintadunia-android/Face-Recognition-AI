@@ -77,6 +77,7 @@
     let currentStream = null;
     let cameras = [];
     let currentIndex = 0;
+    let pausedByBackground = false;
 
     function stopCurrentStream() {
       if (currentStream) {
@@ -120,6 +121,8 @@
             currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
             stream = await openByFacing(currentFacingMode);
           }
+        } else if (targetMode === 'current-device' && cameras.length > 0 && cameras[currentIndex]) {
+          stream = await openByDeviceId(cameras[currentIndex].deviceId);
         } else {
           stream = await openByFacing(targetMode);
         }
@@ -139,9 +142,34 @@
           switchBtn.textContent = isBack ? 'Ganti ke Kamera Depan' : 'Ganti ke Kamera Belakang';
         };
       } catch (err) {
-        statusEl.textContent = 'Gagal ganti kamera: ' + err.message;
+        statusEl.textContent = 'Gagal memuat kamera: ' + err.message;
       }
     }
+
+    function handleBackgroundPause() {
+      if (currentStream) {
+        pausedByBackground = true;
+        stopCurrentStream();
+        statusEl.textContent = 'Aplikasi di latar belakang - kamera dijeda';
+      }
+    }
+
+    async function handleForegroundResume() {
+      if (document.visibilityState === 'visible' && pausedByBackground) {
+        pausedByBackground = false;
+        await startCamera('current-device');
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        handleBackgroundPause();
+      } else {
+        handleForegroundResume();
+      }
+    });
+
+    window.addEventListener('pagehide', handleBackgroundPause);
 
     switchBtn.addEventListener('click', () => {
       currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
