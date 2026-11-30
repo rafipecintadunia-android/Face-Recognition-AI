@@ -5,9 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Face Recognition AI</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       padding: 12px;
@@ -160,7 +158,7 @@
   </div>
 
   <div class="media-preview" id="mediaPreview"></div>
-  <div class="saved-list" id="savedList"><strong>Riwayat Tersimpan:</strong> Belum ada item.</div>
+  <div class="saved-list" id="savedList"><strong>File Tersimpan:</strong> Belum ada file.</div>
 
   <script>
     const videoEl = document.getElementById('video');
@@ -189,6 +187,7 @@
     let flashOn = false;
     let zoomLevel = 1;
     let latestCoord = '';
+    const blobStore = new Map();
 
     async function notifyAlert(title, body) {
       if (!('Notification' in window)) return;
@@ -201,49 +200,57 @@
     }
 
     function saveHistory(type, filename, url) {
+      if (url) blobStore.set(filename, url);
       try {
-        const key = 'face_rec_all_saved_v2';
+        const key = 'face_rec_files_v3';
         const list = JSON.parse(localStorage.getItem(key) || '[]');
         list.unshift({
           type,
           filename,
           time: new Date().toLocaleTimeString('id-ID')
         });
-        localStorage.setItem(key, JSON.stringify(list.slice(0, 12)));
-        renderHistory(url, filename);
-      } catch (_) {
-        renderHistory(url, filename);
-      }
+        localStorage.setItem(key, JSON.stringify(list.slice(0, 15)));
+      } catch (_) {}
+      renderHistory();
     }
 
-    function renderHistory(latestUrl, latestName) {
+    function renderHistory() {
       let list = [];
       try {
-        list = JSON.parse(localStorage.getItem('face_rec_all_saved_v2') || '[]');
+        list = JSON.parse(localStorage.getItem('face_rec_files_v3') || '[]');
       } catch (_) {}
 
-      if (!list.length && !latestUrl) {
-        savedListEl.innerHTML = '<strong>Riwayat Tersimpan:</strong> Belum ada item.';
+      if (!list.length) {
+        savedListEl.innerHTML = '<strong>File Tersimpan:</strong> Belum ada file.';
         return;
       }
 
-      let html = '<strong>Riwayat Tersimpan:</strong>';
-      if (latestUrl && latestName) {
-        html += `<div class="saved-item"><span>${latestName}</span><a class="dl-link" href="${latestUrl}" download="${latestName}">Simpan</a></div>`;
-      }
+      let html = '<strong>File Tersimpan:</strong>';
       for (const row of list) {
-        html += `<div class="saved-item"><span>[${row.type}] ${row.filename}</span><span>${row.time}</span></div>`;
+        const refUrl = blobStore.get(row.filename) || '#';
+        html += `<div class="saved-item"><span>[${row.type}] ${row.filename} (${row.time})</span><a class="dl-link" href="${refUrl}" download="${row.filename}">Simpan</a></div>`;
       }
       savedListEl.innerHTML = html;
     }
 
-    function downloadFile(url, filename) {
+    async function autoSaveFile(blob, filename) {
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+
+      try {
+        const fileObj = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj], title: filename });
+        }
+      } catch (_) {}
+
+      return url;
     }
 
     function stopStream() {
@@ -350,7 +357,7 @@
       } catch (_) {}
     }
 
-    function capturePhoto() {
+    async function captureAndSavePhoto() {
       const w = videoEl.videoWidth || 640;
       const h = videoEl.videoHeight || 480;
       const snap = document.createElement('canvas');
@@ -359,15 +366,17 @@
       const ctx = snap.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, w, h);
 
-      const dataUrl = snap.toDataURL('image/jpeg', 0.92);
       const filename = `foto_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
-      downloadFile(dataUrl, filename);
+      const blob = await new Promise((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.92));
+      if (!blob) return;
+
+      const url = await autoSaveFile(blob, filename);
 
       const img = document.createElement('img');
-      img.src = dataUrl;
+      img.src = url;
 
       const dl = document.createElement('a');
-      dl.href = dataUrl;
+      dl.href = url;
       dl.download = filename;
       dl.className = 'dl-link';
       dl.textContent = 'Simpan Ulang (' + filename + ')';
@@ -378,8 +387,17 @@
       previewEl.appendChild(document.createElement('br'));
       previewEl.appendChild(dl);
 
-      saveHistory('FOTO', filename, dataUrl);
+      saveHistory('FOTO', filename, url);
       notifyAlert('Foto Tersimpan', filename + (latestCoord ? ` (${latestCoord})` : ''));
+    }
+
+    function pickMimeType() {
+      const types = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+      if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+      for (const t of types) {
+        if (MediaRecorder.isTypeSupported(t)) return t;
+      }
+      return '';
     }
 
     async function toggleVideo() {
@@ -387,19 +405,23 @@
         await startCamera('resume', true);
         if (!currentStream) return;
         recordedChunks = [];
+        const mimeType = pickMimeType();
         try {
-          mediaRecorder = new MediaRecorder(currentStream);
+          mediaRecorder = mimeType
+            ? new MediaRecorder(currentStream, { mimeType })
+            : new MediaRecorder(currentStream);
         } catch (_) {
           return;
         }
         mediaRecorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) recordedChunks.push(e.data);
         };
-        mediaRecorder.onstop = () => {
-          const blob = new Blob(recordedChunks, { type: 'video/webm' });
-          const url = URL.createObjectURL(blob);
-          const filename = `video_${Date.now()}.webm`;
-          downloadFile(url, filename);
+        mediaRecorder.onstop = async () => {
+          const outType = (mediaRecorder && mediaRecorder.mimeType) || mimeType || 'video/webm';
+          const ext = outType.includes('mp4') ? 'mp4' : 'webm';
+          const blob = new Blob(recordedChunks, { type: outType });
+          const filename = `video_${Date.now()}.${ext}`;
+          const url = await autoSaveFile(blob, filename);
 
           const vid = document.createElement('video');
           vid.src = url;
@@ -420,7 +442,7 @@
           saveHistory('VIDEO', filename, url);
           notifyAlert('Video Tersimpan', filename);
         };
-        mediaRecorder.start();
+        mediaRecorder.start(1000);
         isRecording = true;
         recordBtn.textContent = 'Stop & Simpan Video';
       } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
@@ -496,13 +518,13 @@
     }, { passive: true });
 
     switchBtn.addEventListener('click', () => startCamera('switch', isRecording));
-    photoBtn.addEventListener('click', capturePhoto);
+    photoBtn.addEventListener('click', captureAndSavePhoto);
     recordBtn.addEventListener('click', toggleVideo);
     locBtn.addEventListener('click', enableLocationAndMic);
-    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', 'Kamera & penyimpanan siap digunakan.'));
+    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', 'Penyimpanan file foto & video otomatis aktif.'));
 
     window.addEventListener('DOMContentLoaded', async () => {
-      renderHistory('', '');
+      renderHistory();
       await startCamera('init', false);
     });
   </script>
