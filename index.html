@@ -171,9 +171,17 @@
   </div>
 
   <div class="media-preview" id="mediaPreview"></div>
-  <div class="saved-list" id="savedList"><strong>Galeri &amp; File Tersimpan:</strong> Belum ada file.</div>
+  <div class="saved-list" id="savedList"><strong>Modul Kamera &amp; File Tersimpan:</strong> Belum ada file.</div>
 
   <script>
+    const CameraModule = {
+      name: 'KameraComposeWebModule',
+      version: '2.1.0',
+      modes: ['FOTO', 'VIDEO', 'POTRET', 'PRO'],
+      zoomSteps: [1, 2, 3],
+      mimeCandidates: ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+    };
+
     const videoEl = document.getElementById('video');
     const canvasEl = document.getElementById('overlay');
     const previewEl = document.getElementById('mediaPreview');
@@ -188,7 +196,7 @@
     const notifBtn = document.getElementById('notifBtn');
     const modeTabs = document.querySelectorAll('.mode-tab[data-mode]');
 
-    let currentMode = 'FOTO';
+    let currentMode = CameraModule.modes[0];
     let currentFacingMode = 'user';
     let currentStream = null;
     let cameras = [];
@@ -198,7 +206,8 @@
     let recordedChunks = [];
     let isRecording = false;
     let flashOn = false;
-    let zoomLevel = 1;
+    let zoomIndex = 0;
+    let zoomLevel = CameraModule.zoomSteps[0];
     let latestCoord = '';
     const fileStore = new Map();
 
@@ -230,10 +239,7 @@
       try {
         const fileObj = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
         if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
-          await navigator.share({
-            files: [fileObj],
-            title: filename
-          });
+          await navigator.share({ files: [fileObj], title: filename });
         }
       } catch (_) {}
 
@@ -254,11 +260,12 @@
 
     function saveHistory(type, filename) {
       try {
-        const key = 'face_rec_gallery_v4';
+        const key = 'face_rec_module_v5';
         const list = JSON.parse(localStorage.getItem(key) || '[]');
         list.unshift({
           type,
           filename,
+          mode: currentMode,
           cam: currentFacingMode === 'environment' ? 'Belakang' : 'Depan',
           time: new Date().toLocaleTimeString('id-ID')
         });
@@ -270,19 +277,20 @@
     function renderHistory() {
       let list = [];
       try {
-        list = JSON.parse(localStorage.getItem('face_rec_gallery_v4') || '[]');
+        list = JSON.parse(localStorage.getItem('face_rec_module_v5') || '[]');
       } catch (_) {}
 
+      const headerText = `Modul ${CameraModule.name} v${CameraModule.version} • File Tersimpan:`;
       if (!list.length) {
-        savedListEl.innerHTML = '<strong>Galeri &amp; File Tersimpan:</strong> Belum ada file.';
+        savedListEl.innerHTML = `<strong>${headerText}</strong> Belum ada file.`;
         return;
       }
 
-      let html = '<strong>Galeri &amp; File Tersimpan:</strong>';
+      let html = `<strong>${headerText}</strong>`;
       for (const row of list) {
         const stored = fileStore.get(row.filename);
         const href = stored ? stored.url : '#';
-        html += `<div class="saved-item"><span>[${row.type} • ${row.cam || '-'}] ${row.filename} (${row.time})</span><a class="dl-link" href="${href}" download="${row.filename}">Simpan</a></div>`;
+        html += `<div class="saved-item"><span>[${row.type} • ${row.cam || '-'} • ${row.mode || '-'}] ${row.filename} (${row.time})</span><a class="dl-link" href="${href}" download="${row.filename}">Simpan</a></div>`;
       }
       savedListEl.innerHTML = html;
     }
@@ -440,9 +448,8 @@
     }
 
     function pickMimeType() {
-      const types = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
       if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
-      for (const t of types) {
+      for (const t of CameraModule.mimeCandidates) {
         if (MediaRecorder.isTypeSupported(t)) return t;
       }
       return '';
@@ -469,7 +476,7 @@
           const ext = outType.includes('mp4') ? 'mp4' : 'webm';
           const camTag = currentFacingMode === 'environment' ? 'belakang' : 'depan';
           const blob = new Blob(recordedChunks, { type: outType });
-          const filename = `video_${camTag}_${Date.now()}.${ext}`;
+          const filename = `video_${camTag}_${currentMode.toLowerCase()}_${Date.now()}.${ext}`;
           const url = await shareOrSaveFile(blob, filename);
 
           const vid = document.createElement('video');
@@ -515,7 +522,8 @@
     });
 
     zoomBtn.addEventListener('click', async () => {
-      zoomLevel = zoomLevel === 1 ? 2 : 1;
+      zoomIndex = (zoomIndex + 1) % CameraModule.zoomSteps.length;
+      zoomLevel = CameraModule.zoomSteps[zoomIndex];
       zoomBtn.textContent = 'Zoom: ' + zoomLevel + 'x';
       await applyExtras(currentStream);
     });
@@ -559,7 +567,7 @@
     photoBtn.addEventListener('click', captureAndSavePhoto);
     recordBtn.addEventListener('click', toggleVideo);
     locBtn.addEventListener('click', enableLocationAndMic);
-    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', 'Penyimpanan galeri & unggahan file aktif.'));
+    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', `Modul ${CameraModule.name} v${CameraModule.version} aktif.`));
 
     window.addEventListener('DOMContentLoaded', async () => {
       renderHistory();
