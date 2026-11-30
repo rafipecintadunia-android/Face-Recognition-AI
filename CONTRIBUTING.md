@@ -64,4 +64,58 @@ The release entries come from a `--dry-run`, which resolves what signing needs b
 
 A release is a pushed tag named `v` plus the `VERSION_NAME` in `gradle.properties` (for `2.0`, `v2.0`).
 
-`.github/workflows/UploadLibToCentral.yml` runs only for such tags: it first runs the whole of `build.yml` (`scripts/verify.sh --full`) on the tagged commit, then `scripts/check_release_tag.sh` refuses a tag that does not match `VERSION_NAME`, and the upload job waits in the `maven-central` environment.
+`.github/workflows/UploadLibToCentral.yml` runs only for such tags: it first runs the whole of `build.yml` (`scripts/verify.sh --full`) on the tagged commit, then `scripts/check_release_tag.sh` refuses a tag that does not match `VERSION_NAME`, and the upload job waits in the `maven-central` environment. Nothing can start a publish by hand or from a branch, and only one publish runs at a time.
+
+Both the harness and the publish job run `scripts/select_xcode.sh` first, which selects the newest Xcode 26.3 or later the image has. CI runs `macos-26`; the `macos-15` image it used before defaults to Xcode 16.4, which cannot link the iOS binaries of the Compose modules (Compose Multiplatform 1.11 uses iOS 26 SDK classes; Kotlin 2.4.10 is tested with Xcode 26.4). `check_release_workflow.py` fails when either job lacks it.
+
+CameraK 2.0 publishes under `dev.kashifmehmood` (`GROUP`) and nothing under the 1.x group (`LEGACY_GROUP` in `gradle.properties`): no 1.x coordinate relocates. The upload job runs `./gradlew publishLibraries`, one Central Portal deployment of everything under `GROUP`.
+
+Before the first 2.0 release, the maintainer:
+* adds the namespace `dev.kashifmehmood` on `central.sonatype.com` (Namespaces, Add Namespace), publishes the DNS TXT record it gives on `kashifmehmood.dev`, and verifies it.
+* registers `dev.kashifmehmood:camerak` in the Google Play SDK Console and replaces `cameraK/src/androidMain/resources/META-INF/<1.x group as a path>/camerak/verification.properties` with the new token at `META-INF/dev/kashifmehmood/camerak/verification.properties`. Until then the 1.x token ships unchanged, which is harmless in the new artifact.
+
+The `maven-central` environment is configured in the repository settings, not in a file: it needs required reviewers, a deployment rule allowing only `v*` tags, and the five publishing secrets (`MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_IN_MEMORY_KEY`, `SIGNING_KEY_ID`, `SIGNING_PASSWORD`) as environment secrets, deleted from the repository-level secrets. `scripts/verify.sh --only lint` runs `scripts/check_release_workflow.py`, which fails if the workflow loses any of these gates.
+
+## Publishing credentials
+
+Credentials live only in `~/.gradle/gradle.properties` or in `ORG_GRADLE_PROJECT_*` environment variables. Never put them in a file inside this repository. The root `gradle.properties` is tracked and holds build settings only; `.gitignore` cannot protect a tracked file, so `git commit -a` would pick up anything added to it.
+
+The properties are `mavenCentralUsername` and `mavenCentralPassword` (a Central Portal user token), and `signingInMemoryKey` (the ASCII-armored export of the signing subkey), `signingInMemoryKeyId` and `signingInMemoryKeyPassword`. The publish workflow sets them from repository secrets through `env:`; no secret appears in a `run:` line and no key file is written to disk.
+
+Enable the pre-commit hook once per clone. It rejects a commit that adds a literal value for one of those properties, an OSSRH credential or a signing passphrase, after `=`, `:` or whitespace, or a PGP private key block. References such as `${{ secrets.X }}` or `System.getenv("X")` pass:
+`git config core.hooksPath scripts/git-hooks`
+
+`scripts/verify.sh --only lint` runs `scripts/check_credential_hygiene.py`, which fails if a properties file in the repository holds a credential, a doc points credentials at one, a workflow interpolates a secret into `run:`, a build script loads credentials from a file in the repository, or the hook stops rejecting credentials. When `gitleaks` is on your `PATH` it also scans every branch and tag (`--log-opts=--all`) with `.gitleaks.toml`; otherwise the summary says the scan did not run. In CI, `.github/workflows/secret-scan.yml` runs the gitleaks action on the commits each push to `main` and each pull request brings, and every week (or on demand) runs the gitleaks CLI, checked against a pinned sha256, over every branch and tag with `--log-opts=--all` and values redacted.
+
+The Maven Central token and the signing passphrase were committed to this repository's history before `a626597`. Removing them from the tree did not revoke them. Until the token and signing subkey are rotated, the full-history scan fails on those commits. After rotation, add their gitleaks fingerprints to `.gitleaksignore` with a link to the rotation PR; any other finding still fails the build.
+
+## Branching and Pull Requests
+
+* Create a feature branch from the default branch.
+* Keep changes focused and minimal.
+* Add or update tests when appropriate.
+* Update documentation when you change public APIs.
+
+## Commit Messages
+
+Use concise, descriptive commit messages.
+Example:
+`Add QR scanner pause/resume support`
+
+## Code Style
+
+* Follow Kotlin style guidelines.
+* Prefer clear names and small, focused functions.
+* Avoid breaking API changes unless discussed.
+
+## Reporting Bugs
+
+Please use the bug report template in `.github/ISSUE_TEMPLATE`.
+
+## Requesting Features
+
+Please use the feature request template in `.github/ISSUE_TEMPLATE`.
+
+## License
+
+By contributing, you agree that your contributions will be licensed under the Apache License 2.0.
