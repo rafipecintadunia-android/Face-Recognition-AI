@@ -1,0 +1,96 @@
+site_name: Kamera
+site_description: Kotlin Multiplatform Camera SDK
+site_author: Kashif-E
+site_url: https://kashif-e.github.io/Kamera/
+repo_url: https://github.com/kashif-e/Kamera
+repo_name: kashif-e/Kamera
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  logo: assets/brand/kamera-mark.svg
+  favicon: assets/brand/favicon.png
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.instant.prefetch
+    - navigation.instant.progress
+    - navigation.tracking
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.top
+    - toc.follow
+    - content.code.copy
+    - content.code.select
+    - content.code.annotate
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      use_pygments: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - toc:
+      permalink: true
+  - tables
+  - md_in_html
+
+nav:
+  - Home: index.md
+  - Getting Started:
+    - Installation: getting-started/installation.md
+    - Quick Start: getting-started/quick-start.md
+    - Configuration: getting-started/configuration.md
+  - Guides:
+    - Camera Capture: guides/camera-capture.md
+    - Flash and Torch: guides/flash-and-torch.md
+    - Zoom Control: guides/zoom-control.md
+    - Focus and Exposure: guides/focus-and-exposure.md
+    - Camera Switching: guides/camera-switching.md
+    - Video Recording: guides/video-recording.md
+    - Plugins: guides/plugins.md
+    - Testing: guides/testing.md
+  - API Reference:
+    - CameraKStateHolder: api/state-holder.md
+    - CameraKScreen and CameraPreview: api/camera-k-screen.md
+  - Examples:
+    - Android: examples/android.md
+  - Migrating to 2.0: migration/2.0.md
+  - Troubleshooting: troubleshooting.md
+  - Device Checklist: device-checklist.md
+  - Contributing: contributing.md
+  - License: license.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/kashif-e/Kamera
+      name: GitHub
+  version: 2.0
+
+extra_css:
+  - stylesheets/extra.css
+
+copyright: Copyright &copy; 2024 Kamera
