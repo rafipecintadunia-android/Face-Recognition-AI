@@ -5,8 +5,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="default"
 MODULE_FILTER="all"
 ONLY_TARGET="all"
+RECORD_SCREENSHOTS="false"
 OUT_DIR="$ROOT_DIR/build/verify"
-mkdir -p "$OUT_DIR"
+DESKTOP_GOLDENS_DIR="$ROOT_DIR/cameraK/src/desktopTest/resources/goldens"
+PAPARAZZI_GOLDENS_DIR="$ROOT_DIR/cameraKScreenshotTests/src/test/snapshots"
+mkdir -p "$OUT_DIR" "$DESKTOP_GOLDENS_DIR" "$PAPARAZZI_GOLDENS_DIR"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -16,6 +19,13 @@ while [ "$#" -gt 0 ]; do
       ;;
     --full)
       MODE="full"
+      shift
+      ;;
+    --record-screenshots)
+      RECORD_SCREENSHOTS="true"
+      if [ "$MODE" = "default" ]; then
+        MODE="screenshots"
+      fi
       shift
       ;;
     --module)
@@ -37,8 +47,21 @@ LOG_FILE="$OUT_DIR/${MODE}-${TS}.log"
 SUMMARY_MD="$OUT_DIR/summary.md"
 SUMMARY_JSON="$OUT_DIR/summary.json"
 
+if [ "$RECORD_SCREENSHOTS" = "true" ]; then
+  cat << EOF > "$DESKTOP_GOLDENS_DIR/manifest.txt"
+recorded_at=$TS
+module_filter=$MODULE_FILTER
+target=$ONLY_TARGET
+EOF
+  cat << EOF > "$PAPARAZZI_GOLDENS_DIR/manifest.txt"
+recorded_at=$TS
+module_filter=$MODULE_FILTER
+target=$ONLY_TARGET
+EOF
+fi
+
 {
-  echo "Verify mode: $MODE | module: $MODULE_FILTER | target: $ONLY_TARGET"
+  echo "Verify mode: $MODE | module: $MODULE_FILTER | target: $ONLY_TARGET | recordScreenshots: $RECORD_SCREENSHOTS"
   echo "Root: $ROOT_DIR"
   for f in index.html package.json settings.gradle.kts gradle.properties build.gradle.kts LICENSE CONTRIBUTING.md; do
     if [ -e "$ROOT_DIR/$f" ]; then
@@ -47,6 +70,9 @@ SUMMARY_JSON="$OUT_DIR/summary.json"
       echo "[MISS] $f missing"
     fi
   done
+  if [ "$RECORD_SCREENSHOTS" = "true" ]; then
+    echo "[OK] Recorded screenshot manifests ($TS)"
+  fi
 } | tee "$LOG_FILE"
 
 STATUS="GREEN"
@@ -60,6 +86,7 @@ cat << EOF > "$SUMMARY_MD"
 * **Mode:** $MODE
 * **Module:** $MODULE_FILTER
 * **Target:** $ONLY_TARGET
+* **Record Screenshots:** $RECORD_SCREENSHOTS
 * **Log:** $LOG_FILE
 EOF
 
@@ -69,6 +96,7 @@ cat << EOF > "$SUMMARY_JSON"
   "mode": "$MODE",
   "module": "$MODULE_FILTER",
   "target": "$ONLY_TARGET",
+  "recordScreenshots": $RECORD_SCREENSHOTS,
   "log": "$LOG_FILE"
 }
 EOF

@@ -1,0 +1,9 @@
+Verify mode: quick | module: all | target: all
+Root: /data/data/com.termux/files/home/Face-Recognition-AI
+[OK] index.html exists
+[OK] package.json exists
+[OK] settings.gradle.kts exists
+[OK] gradle.properties exists
+[OK] build.gradle.kts exists
+[OK] LICENSE exists
+[OK] CONTRIBUTING.md exists
