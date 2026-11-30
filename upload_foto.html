@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unggah Foto</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+      background: #0b0f19;
+      color: #f9fafb;
+      padding: 20px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 18px;
+    }
+    input[type="file"] {
+      width: 100%;
+      margin: 10px 0 16px;
+      color: #e5e7eb;
+    }
+    button {
+      background: #059669;
+      color: #ffffff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Unggah Foto</h2>
+    <form action="proses_upload.php" method="POST" enctype="multipart/form-data">
+      <label for="foto">Pilih Foto (JPG/PNG, Maks 2MB):</label>
+      <input type="file" name="foto" id="foto" accept="image/png, image/jpeg" required />
+      <button type="submit" name="upload">Unggah Foto</button>
+    </form>
+  </div>
+</body>
+</html>
