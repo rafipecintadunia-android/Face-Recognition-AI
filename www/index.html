@@ -123,10 +123,23 @@
       gap: 8px;
     }
     .saved-item:last-child { border-bottom: none; }
-    a.dl-link {
+    .action-links {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    a.dl-link, button.share-btn {
       color: #4ade80;
+      background: transparent;
+      border: 1px solid #059669;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
       font-weight: 700;
       text-decoration: none;
+      cursor: pointer;
     }
   </style>
 </head>
@@ -158,7 +171,7 @@
   </div>
 
   <div class="media-preview" id="mediaPreview"></div>
-  <div class="saved-list" id="savedList"><strong>File Tersimpan:</strong> Belum ada file.</div>
+  <div class="saved-list" id="savedList"><strong>Galeri &amp; File Tersimpan:</strong> Belum ada file.</div>
 
   <script>
     const videoEl = document.getElementById('video');
@@ -187,7 +200,7 @@
     let flashOn = false;
     let zoomLevel = 1;
     let latestCoord = '';
-    const blobStore = new Map();
+    const fileStore = new Map();
 
     async function notifyAlert(title, body) {
       if (!('Notification' in window)) return;
@@ -199,14 +212,54 @@
       }
     }
 
-    function saveHistory(type, filename, url) {
-      if (url) blobStore.set(filename, url);
+    function triggerAnchorDownload(url, filename) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    async function shareOrSaveFile(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      triggerAnchorDownload(url, filename);
+      fileStore.set(filename, { blob, url });
+
       try {
-        const key = 'face_rec_files_v3';
+        const fileObj = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({
+            files: [fileObj],
+            title: filename
+          });
+        }
+      } catch (_) {}
+
+      return url;
+    }
+
+    async function shareStoredFilename(filename) {
+      const entry = fileStore.get(filename);
+      if (!entry) return;
+      triggerAnchorDownload(entry.url, filename);
+      try {
+        const fileObj = new File([entry.blob], filename, { type: entry.blob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj], title: filename });
+        }
+      } catch (_) {}
+    }
+
+    function saveHistory(type, filename) {
+      try {
+        const key = 'face_rec_gallery_v4';
         const list = JSON.parse(localStorage.getItem(key) || '[]');
         list.unshift({
           type,
           filename,
+          cam: currentFacingMode === 'environment' ? 'Belakang' : 'Depan',
           time: new Date().toLocaleTimeString('id-ID')
         });
         localStorage.setItem(key, JSON.stringify(list.slice(0, 15)));
@@ -217,40 +270,21 @@
     function renderHistory() {
       let list = [];
       try {
-        list = JSON.parse(localStorage.getItem('face_rec_files_v3') || '[]');
+        list = JSON.parse(localStorage.getItem('face_rec_gallery_v4') || '[]');
       } catch (_) {}
 
       if (!list.length) {
-        savedListEl.innerHTML = '<strong>File Tersimpan:</strong> Belum ada file.';
+        savedListEl.innerHTML = '<strong>Galeri &amp; File Tersimpan:</strong> Belum ada file.';
         return;
       }
 
-      let html = '<strong>File Tersimpan:</strong>';
+      let html = '<strong>Galeri &amp; File Tersimpan:</strong>';
       for (const row of list) {
-        const refUrl = blobStore.get(row.filename) || '#';
-        html += `<div class="saved-item"><span>[${row.type}] ${row.filename} (${row.time})</span><a class="dl-link" href="${refUrl}" download="${row.filename}">Simpan</a></div>`;
+        const stored = fileStore.get(row.filename);
+        const href = stored ? stored.url : '#';
+        html += `<div class="saved-item"><span>[${row.type} • ${row.cam || '-'}] ${row.filename} (${row.time})</span><a class="dl-link" href="${href}" download="${row.filename}">Simpan</a></div>`;
       }
       savedListEl.innerHTML = html;
-    }
-
-    async function autoSaveFile(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-
-      try {
-        const fileObj = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-        if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
-          await navigator.share({ files: [fileObj], title: filename });
-        }
-      } catch (_) {}
-
-      return url;
     }
 
     function stopStream() {
@@ -351,10 +385,35 @@
         const vTrack = stream.getVideoTracks()[0];
         const label = vTrack && vTrack.label ? vTrack.label : currentFacingMode;
         const isBack = /back|rear|environment|belakang|0/i.test(label) || currentFacingMode === 'environment';
+        currentFacingMode = isBack ? 'environment' : 'user';
         switchBtn.textContent = isBack ? 'Ke Kamera Depan' : 'Ke Kamera Belakang';
 
         await ensurePlayback(stream);
       } catch (_) {}
+    }
+
+    function renderMediaActionBar(url, filename, mediaEl) {
+      const linksBox = document.createElement('div');
+      linksBox.className = 'action-links';
+
+      const dl = document.createElement('a');
+      dl.href = url;
+      dl.download = filename;
+      dl.className = 'dl-link';
+      dl.textContent = 'Unduh (' + filename + ')';
+
+      const shBtn = document.createElement('button');
+      shBtn.type = 'button';
+      shBtn.className = 'share-btn';
+      shBtn.textContent = 'Simpan ke Galeri / Kirim';
+      shBtn.addEventListener('click', () => shareStoredFilename(filename));
+
+      linksBox.appendChild(dl);
+      linksBox.appendChild(shBtn);
+
+      previewEl.innerHTML = '';
+      previewEl.appendChild(mediaEl);
+      previewEl.appendChild(linksBox);
     }
 
     async function captureAndSavePhoto() {
@@ -366,28 +425,17 @@
       const ctx = snap.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, w, h);
 
-      const filename = `foto_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
+      const camTag = currentFacingMode === 'environment' ? 'belakang' : 'depan';
+      const filename = `foto_${camTag}_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
       const blob = await new Promise((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.92));
       if (!blob) return;
 
-      const url = await autoSaveFile(blob, filename);
-
+      const url = await shareOrSaveFile(blob, filename);
       const img = document.createElement('img');
       img.src = url;
+      renderMediaActionBar(url, filename, img);
 
-      const dl = document.createElement('a');
-      dl.href = url;
-      dl.download = filename;
-      dl.className = 'dl-link';
-      dl.textContent = 'Simpan Ulang (' + filename + ')';
-
-      previewEl.innerHTML = '';
-      previewEl.appendChild(img);
-      previewEl.appendChild(document.createElement('br'));
-      previewEl.appendChild(document.createElement('br'));
-      previewEl.appendChild(dl);
-
-      saveHistory('FOTO', filename, url);
+      saveHistory('FOTO', filename);
       notifyAlert('Foto Tersimpan', filename + (latestCoord ? ` (${latestCoord})` : ''));
     }
 
@@ -419,27 +467,17 @@
         mediaRecorder.onstop = async () => {
           const outType = (mediaRecorder && mediaRecorder.mimeType) || mimeType || 'video/webm';
           const ext = outType.includes('mp4') ? 'mp4' : 'webm';
+          const camTag = currentFacingMode === 'environment' ? 'belakang' : 'depan';
           const blob = new Blob(recordedChunks, { type: outType });
-          const filename = `video_${Date.now()}.${ext}`;
-          const url = await autoSaveFile(blob, filename);
+          const filename = `video_${camTag}_${Date.now()}.${ext}`;
+          const url = await shareOrSaveFile(blob, filename);
 
           const vid = document.createElement('video');
           vid.src = url;
           vid.controls = true;
+          renderMediaActionBar(url, filename, vid);
 
-          const dl = document.createElement('a');
-          dl.href = url;
-          dl.download = filename;
-          dl.className = 'dl-link';
-          dl.textContent = 'Simpan Ulang (' + filename + ')';
-
-          previewEl.innerHTML = '';
-          previewEl.appendChild(vid);
-          previewEl.appendChild(document.createElement('br'));
-          previewEl.appendChild(document.createElement('br'));
-          previewEl.appendChild(dl);
-
-          saveHistory('VIDEO', filename, url);
+          saveHistory('VIDEO', filename);
           notifyAlert('Video Tersimpan', filename);
         };
         mediaRecorder.start(1000);
@@ -521,7 +559,7 @@
     photoBtn.addEventListener('click', captureAndSavePhoto);
     recordBtn.addEventListener('click', toggleVideo);
     locBtn.addEventListener('click', enableLocationAndMic);
-    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', 'Penyimpanan file foto & video otomatis aktif.'));
+    notifBtn.addEventListener('click', () => notifyAlert('Face Recognition AI', 'Penyimpanan galeri & unggahan file aktif.'));
 
     window.addEventListener('DOMContentLoaded', async () => {
       renderHistory();
