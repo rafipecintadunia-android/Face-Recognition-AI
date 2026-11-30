@@ -7,7 +7,7 @@
   <style>
     body {
       margin: 0;
-      padding: 20px;
+      padding: 16px;
       background: #111827;
       color: #f9fafb;
       font-family: sans-serif;
@@ -23,67 +23,96 @@
       width: 100%;
       border-radius: 12px;
       display: block;
+      background: #000;
     }
     canvas {
       position: absolute;
       top: 0;
       left: 0;
+      pointer-events: none;
     }
-    #status, #notifStatus {
-      font-weight: bold;
-      margin: 10px 0;
+    .info-box {
+      max-width: 480px;
+      margin: 10px auto;
+      padding: 10px 12px;
+      background: #1f2937;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      text-align: left;
     }
-    #status {
-      color: #4ade80;
-    }
-    #notifStatus {
-      color: #93c5fd;
-      font-size: 14px;
-    }
+    #status { color: #4ade80; font-weight: bold; }
+    #notifStatus { color: #93c5fd; }
+    #locStatus { color: #fde68a; }
     .controls {
-      margin-top: 16px;
+      margin-top: 14px;
       display: flex;
-      gap: 10px;
+      gap: 8px;
       justify-content: center;
       flex-wrap: wrap;
     }
     button {
-      padding: 12px 18px;
-      font-size: 15px;
+      padding: 10px 14px;
+      font-size: 14px;
       font-weight: bold;
       color: #ffffff;
       background: #2563eb;
       border: none;
-      border-radius: 10px;
+      border-radius: 8px;
       cursor: pointer;
     }
-    button.secondary {
-      background: #059669;
+    button.green { background: #059669; }
+    button.amber { background: #d97706; }
+    button.red { background: #dc2626; }
+    button:active { opacity: 0.85; }
+    .media-preview {
+      max-width: 480px;
+      margin: 16px auto 0;
+      text-align: center;
     }
-    button:active {
-      opacity: 0.85;
+    .media-preview img, .media-preview video {
+      max-width: 100%;
+      border-radius: 10px;
+      margin-top: 8px;
     }
   </style>
 </head>
 <body>
   <h1>Face Recognition AI</h1>
-  <div id="status">Memuat kamera...</div>
-  <div id="notifStatus">Notifikasi: mengecek izin...</div>
+
+  <div class="info-box">
+    <div id="status">Kamera: memuat...</div>
+    <div id="notifStatus">Notifikasi: mengecek...</div>
+    <div id="locStatus">Lokasi: belum diambil</div>
+  </div>
+
   <div class="container">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
+
   <div class="controls">
-    <button id="switchCamBtn" type="button">Ganti ke Kamera Belakang</button>
-    <button id="notifBtn" class="secondary" type="button">Aktifkan &amp; Uji Notifikasi</button>
+    <button id="switchCamBtn" type="button">Ganti Kamera</button>
+    <button id="photoBtn" class="green" type="button">Ambil Foto</button>
+    <button id="recordBtn" class="red" type="button">Mulai Rekam Video</button>
+    <button id="locBtn" class="amber" type="button">Ambil Lokasi &amp; Mic</button>
+    <button id="notifBtn" type="button">Uji Notifikasi</button>
   </div>
+
+  <div class="media-preview" id="mediaPreview"></div>
 
   <script>
     const statusEl = document.getElementById('status');
     const notifStatusEl = document.getElementById('notifStatus');
+    const locStatusEl = document.getElementById('locStatus');
     const videoEl = document.getElementById('video');
     const canvasEl = document.getElementById('overlay');
+    const previewEl = document.getElementById('mediaPreview');
+
     const switchBtn = document.getElementById('switchCamBtn');
+    const photoBtn = document.getElementById('photoBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const locBtn = document.getElementById('locBtn');
     const notifBtn = document.getElementById('notifBtn');
 
     let currentFacingMode = 'user';
@@ -91,144 +120,237 @@
     let cameras = [];
     let currentIndex = 0;
     let pausedByBackground = false;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let latestLocationText = '';
 
-    function updateNotifStatusText() {
+    function refreshNotifLabel() {
       if (!('Notification' in window)) {
-        notifStatusEl.textContent = 'Notifikasi: tidak didukung browser ini';
+        notifStatusEl.textContent = 'Notifikasi: tidak didukung';
         return;
       }
       notifStatusEl.textContent = 'Notifikasi: ' + Notification.permission;
     }
 
-    async function triggerNotification(title, body) {
-      if (!('Notification' in window)) {
-        notifStatusEl.textContent = 'Notifikasi: tidak didukung di WebView/browser ini';
-        return;
-      }
+    async function sendNotif(title, body) {
+      if (!('Notification' in window)) return;
       if (Notification.permission === 'default') {
         await Notification.requestPermission();
       }
-      updateNotifStatusText();
-
+      refreshNotifLabel();
       if (Notification.permission === 'granted') {
         try {
-          new Notification(title, {
-            body,
-            silent: false
-          });
-          notifStatusEl.textContent = 'Notifikasi terkirim: ' + title;
-        } catch (err) {
-          notifStatusEl.textContent = 'Info notifikasi: ' + err.message;
+          new Notification(title, { body });
+          notifStatusEl.textContent = 'Notifikasi: terkirim (' + title + ')';
+        } catch (e) {
+          notifStatusEl.textContent = 'Notifikasi: ' + e.message;
         }
-      } else {
-        notifStatusEl.textContent = 'Notifikasi belum diizinkan (' + Notification.permission + ')';
       }
     }
 
-    function stopCurrentStream() {
+    function stopStream() {
       if (currentStream) {
-        currentStream.getTracks().forEach((track) => track.stop());
+        currentStream.getTracks().forEach((t) => t.stop());
         currentStream = null;
       }
     }
 
-    async function refreshCameras() {
+    async function listCameras() {
       const devices = await navigator.mediaDevices.enumerateDevices();
       cameras = devices.filter((d) => d.kind === 'videoinput');
       return cameras;
     }
 
-    async function openByFacing(facingMode) {
+    async function openCameraStream(modeOrDeviceId, withAudio) {
+      const videoConstraint =
+        modeOrDeviceId && modeOrDeviceId.startsWith('DEV:')
+          ? { deviceId: { exact: modeOrDeviceId.slice(4) } }
+          : { facingMode: { ideal: modeOrDeviceId || 'user' } };
+
       return navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode } },
-        audio: false
+        video: videoConstraint,
+        audio: Boolean(withAudio)
       });
     }
 
-    async function openByDeviceId(deviceId) {
-      return navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: deviceId } },
-        audio: false
-      });
-    }
-
-    async function startCamera(targetMode) {
+    async function startCamera(nextAction, withAudio) {
       try {
-        stopCurrentStream();
-        statusEl.textContent = 'Mengaktifkan kamera...';
+        stopStream();
+        statusEl.textContent = 'Kamera: mengaktifkan...';
 
-        let stream;
-        if (targetMode === 'next-device') {
-          await refreshCameras();
+        let target = currentFacingMode;
+        if (nextAction === 'switch') {
+          await listCameras();
           if (cameras.length > 1) {
             currentIndex = (currentIndex + 1) % cameras.length;
-            stream = await openByDeviceId(cameras[currentIndex].deviceId);
+            target = 'DEV:' + cameras[currentIndex].deviceId;
           } else {
             currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-            stream = await openByFacing(currentFacingMode);
+            target = currentFacingMode;
           }
-        } else if (targetMode === 'current-device' && cameras.length > 0 && cameras[currentIndex]) {
-          stream = await openByDeviceId(cameras[currentIndex].deviceId);
-        } else {
-          stream = await openByFacing(targetMode);
+        } else if (nextAction === 'resume' && cameras.length > 0 && cameras[currentIndex]) {
+          target = 'DEV:' + cameras[currentIndex].deviceId;
         }
 
+        const stream = await openCameraStream(target, withAudio);
         currentStream = stream;
         videoEl.srcObject = stream;
-        await refreshCameras();
+        await listCameras();
 
-        const activeTrack = stream.getVideoTracks()[0];
-        const label = (activeTrack && activeTrack.label) ? activeTrack.label : '';
+        const vTrack = stream.getVideoTracks()[0];
+        const aTrack = stream.getAudioTracks()[0];
+        const label = vTrack && vTrack.label ? vTrack.label : currentFacingMode;
         const isBack = /back|rear|environment|belakang|0/i.test(label) || currentFacingMode === 'environment';
 
         videoEl.onloadedmetadata = () => {
           canvasEl.width = videoEl.videoWidth;
           canvasEl.height = videoEl.videoHeight;
-          statusEl.textContent = `Kamera aktif (${label || (isBack ? 'Belakang' : 'Depan')}) - mendeteksi wajah`;
-          switchBtn.textContent = isBack ? 'Ganti ke Kamera Depan' : 'Ganti ke Kamera Belakang';
+          const micText = aTrack ? ' + Mic aktif' : ' (Mic nonaktif)';
+          statusEl.textContent = `Kamera aktif (${label})${micText}`;
+          switchBtn.textContent = isBack ? 'Ke Kamera Depan' : 'Ke Kamera Belakang';
         };
       } catch (err) {
-        statusEl.textContent = 'Gagal memuat kamera: ' + err.message;
+        statusEl.textContent = 'Kamera error: ' + err.message;
       }
     }
 
-    function handleBackgroundPause() {
-      if (currentStream) {
-        pausedByBackground = true;
-        stopCurrentStream();
-        statusEl.textContent = 'Aplikasi di latar belakang - kamera dijeda';
+    function takePhoto() {
+      if (!videoEl.videoWidth || !videoEl.videoHeight) {
+        statusEl.textContent = 'Kamera belum siap mengambil foto.';
+        return;
+      }
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = videoEl.videoWidth;
+      snapCanvas.height = videoEl.videoHeight;
+      const ctx = snapCanvas.getContext('2d');
+      ctx.drawImage(videoEl, 0, 0, snapCanvas.width, snapCanvas.height);
+
+      const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.9);
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = 'foto_wajah_' + Date.now() + '.jpg';
+      link.textContent = 'Unduh Foto Terbaru';
+      link.style.color = '#4ade80';
+      link.style.display = 'inline-block';
+      link.style.marginTop = '8px';
+
+      const img = document.createElement('img');
+      img.src = dataUrl;
+
+      previewEl.innerHTML = '<div><strong>Hasil Foto:</strong></div>';
+      previewEl.appendChild(img);
+      previewEl.appendChild(document.createElement('br'));
+      previewEl.appendChild(link);
+
+      sendNotif('Foto Diambil', 'Foto berhasil ditangkap' + (latestLocationText ? ' (' + latestLocationText + ')' : '.'));
+    }
+
+    async function toggleVideoRecording() {
+      if (!isRecording) {
+        await startCamera('resume', true);
+        if (!currentStream) return;
+        recordedChunks = [];
+        try {
+          mediaRecorder = new MediaRecorder(currentStream);
+        } catch (err) {
+          statusEl.textContent = 'Rekam video tidak didukung: ' + err.message;
+          return;
+        }
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+        };
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(recordedChunks, { type: 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const vid = document.createElement('video');
+          vid.src = url;
+          vid.controls = true;
+
+          const dl = document.createElement('a');
+          dl.href = url;
+          dl.download = 'video_wajah_' + Date.now() + '.webm';
+          dl.textContent = 'Unduh Video Rekaman';
+          dl.style.color = '#93c5fd';
+          dl.style.display = 'inline-block';
+          dl.style.marginTop = '8px';
+
+          previewEl.innerHTML = '<div><strong>Hasil Video + Mikrofon:</strong></div>';
+          previewEl.appendChild(vid);
+          previewEl.appendChild(document.createElement('br'));
+          previewEl.appendChild(dl);
+
+          sendNotif('Rekaman Selesai', 'Video + audio berhasil disimpan.');
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        recordBtn.textContent = 'Stop Rekam Video';
+        statusEl.textContent = 'Merekam video + mikrofon...';
+      } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+        isRecording = false;
+        recordBtn.textContent = 'Mulai Rekam Video';
       }
     }
 
-    async function handleForegroundResume() {
-      if (document.visibilityState === 'visible' && pausedByBackground) {
-        pausedByBackground = false;
-        await startCamera('current-device');
+    async function requestLocationAndMic() {
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        micStream.getTracks().forEach((t) => t.stop());
+        statusEl.textContent = 'Mikrofon: diizinkan & siap';
+      } catch (e) {
+        statusEl.textContent = 'Mikrofon error: ' + e.message;
       }
+
+      if (!('geolocation' in navigator)) {
+        locStatusEl.textContent = 'Lokasi: tidak didukung';
+        return;
+      }
+      locStatusEl.textContent = 'Lokasi: mengambil koordinat...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(5);
+          const lon = pos.coords.longitude.toFixed(5);
+          latestLocationText = `${lat}, ${lon}`;
+          locStatusEl.textContent = `Lokasi: ${latestLocationText} (akurasi ±${Math.round(pos.coords.accuracy)}m)`;
+          sendNotif('Lokasi Terdeteksi', `Koordinat: ${latestLocationText}`);
+        },
+        (err) => {
+          locStatusEl.textContent = 'Lokasi error: ' + err.message;
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        handleBackgroundPause();
-      } else {
-        handleForegroundResume();
+        if (currentStream && !isRecording) {
+          pausedByBackground = true;
+          stopStream();
+          statusEl.textContent = 'Kamera dijeda (aplikasi di latar belakang)';
+        }
+      } else if (pausedByBackground) {
+        pausedByBackground = false;
+        startCamera('resume', false);
       }
     });
 
-    window.addEventListener('pagehide', handleBackgroundPause);
-
-    switchBtn.addEventListener('click', () => {
-      currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-      startCamera('next-device');
+    window.addEventListener('pagehide', () => {
+      if (currentStream && !isRecording) {
+        pausedByBackground = true;
+        stopStream();
+      }
     });
 
-    notifBtn.addEventListener('click', async () => {
-      await triggerNotification('Face Recognition AI', 'Sistem notifikasi aktif dan siap digunakan.');
-    });
+    switchBtn.addEventListener('click', () => startCamera('switch', isRecording));
+    photoBtn.addEventListener('click', takePhoto);
+    recordBtn.addEventListener('click', toggleVideoRecording);
+    locBtn.addEventListener('click', requestLocationAndMic);
+    notifBtn.addEventListener('click', () => sendNotif('Face Recognition AI', 'Notifikasi, kamera, foto, video, mic, dan lokasi siap.'));
 
     window.addEventListener('DOMContentLoaded', async () => {
-      updateNotifStatusText();
-      await startCamera('user');
+      refreshNotifLabel();
+      await startCamera('init', false);
     });
   </script>
 </body>
