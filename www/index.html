@@ -7,11 +7,42 @@
   <style>
     body {
       margin: 0;
-      padding: 16px;
-      background: #111827;
+      padding: 14px;
+      background: #0b0f19;
       color: #f9fafb;
       font-family: sans-serif;
       text-align: center;
+    }
+    .top-bar {
+      max-width: 480px;
+      margin: 0 auto 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .mode-tabs {
+      max-width: 480px;
+      margin: 0 auto 10px;
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .mode-tab {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: bold;
+      border-radius: 999px;
+      background: #1f2937;
+      color: #d1d5db;
+      border: 1px solid #374151;
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      background: #eab308;
+      color: #111827;
+      border-color: #eab308;
     }
     .container {
       position: relative;
@@ -21,7 +52,7 @@
     }
     video, canvas {
       width: 100%;
-      border-radius: 12px;
+      border-radius: 14px;
       display: block;
       background: #000;
     }
@@ -33,11 +64,12 @@
     }
     .info-box {
       max-width: 480px;
-      margin: 10px auto;
+      margin: 8px auto;
       padding: 10px 12px;
-      background: #1f2937;
+      background: #111827;
+      border: 1px solid #1f2937;
       border-radius: 10px;
-      font-size: 13px;
+      font-size: 12px;
       line-height: 1.5;
       text-align: left;
     }
@@ -45,40 +77,52 @@
     #notifStatus { color: #93c5fd; }
     #locStatus { color: #fde68a; }
     .controls {
-      margin-top: 14px;
+      margin-top: 12px;
       display: flex;
       gap: 8px;
       justify-content: center;
       flex-wrap: wrap;
     }
-    button {
+    button.action-btn {
       padding: 10px 14px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: bold;
       color: #ffffff;
       background: #2563eb;
       border: none;
-      border-radius: 8px;
+      border-radius: 10px;
       cursor: pointer;
     }
     button.green { background: #059669; }
     button.amber { background: #d97706; }
     button.red { background: #dc2626; }
+    button.dark { background: #374151; }
     button:active { opacity: 0.85; }
     .media-preview {
       max-width: 480px;
-      margin: 16px auto 0;
+      margin: 14px auto 0;
       text-align: center;
     }
     .media-preview img, .media-preview video {
       max-width: 100%;
-      border-radius: 10px;
+      border-radius: 12px;
       margin-top: 8px;
     }
   </style>
 </head>
 <body>
-  <h1>Face Recognition AI</h1>
+  <div class="top-bar">
+    <button id="flashBtn" class="mode-tab" type="button">Flash: OFF</button>
+    <h2 style="margin:0; font-size:18px;">Face Recognition AI</h2>
+    <button id="zoomBtn" class="mode-tab" type="button">Zoom: 1x</button>
+  </div>
+
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="FOTO" type="button">FOTO</button>
+    <button class="mode-tab" data-mode="VIDEO" type="button">VIDEO</button>
+    <button class="mode-tab" data-mode="POTRET" type="button">POTRET</button>
+    <button class="mode-tab" data-mode="PRO" type="button">PRO</button>
+  </div>
 
   <div class="info-box">
     <div id="status">Kamera: memuat...</div>
@@ -92,11 +136,11 @@
   </div>
 
   <div class="controls">
-    <button id="switchCamBtn" type="button">Ganti Kamera</button>
-    <button id="photoBtn" class="green" type="button">Ambil Foto</button>
-    <button id="recordBtn" class="red" type="button">Mulai Rekam Video</button>
-    <button id="locBtn" class="amber" type="button">Ambil Lokasi &amp; Mic</button>
-    <button id="notifBtn" type="button">Uji Notifikasi</button>
+    <button id="switchCamBtn" class="action-btn" type="button">Ganti Kamera</button>
+    <button id="photoBtn" class="action-btn green" type="button">Ambil Foto</button>
+    <button id="recordBtn" class="action-btn red" type="button">Mulai Rekam Video</button>
+    <button id="locBtn" class="action-btn amber" type="button">Lokasi &amp; Mic</button>
+    <button id="notifBtn" class="action-btn dark" type="button">Notifikasi</button>
   </div>
 
   <div class="media-preview" id="mediaPreview"></div>
@@ -109,12 +153,16 @@
     const canvasEl = document.getElementById('overlay');
     const previewEl = document.getElementById('mediaPreview');
 
+    const flashBtn = document.getElementById('flashBtn');
+    const zoomBtn = document.getElementById('zoomBtn');
     const switchBtn = document.getElementById('switchCamBtn');
     const photoBtn = document.getElementById('photoBtn');
     const recordBtn = document.getElementById('recordBtn');
     const locBtn = document.getElementById('locBtn');
     const notifBtn = document.getElementById('notifBtn');
+    const modeTabs = document.querySelectorAll('.mode-tab[data-mode]');
 
+    let currentMode = 'FOTO';
     let currentFacingMode = 'user';
     let currentStream = null;
     let cameras = [];
@@ -123,28 +171,37 @@
     let mediaRecorder = null;
     let recordedChunks = [];
     let isRecording = false;
+    let flashOn = false;
+    let zoomLevel = 1;
     let latestLocationText = '';
+
+    function showBanner(msg) {
+      notifStatusEl.textContent = msg;
+    }
 
     function refreshNotifLabel() {
       if (!('Notification' in window)) {
-        notifStatusEl.textContent = 'Notifikasi: tidak didukung';
+        notifStatusEl.textContent = 'Notifikasi: mode banner aplikasi aktif';
         return;
       }
       notifStatusEl.textContent = 'Notifikasi: ' + Notification.permission;
     }
 
     async function sendNotif(title, body) {
+      showBanner(`Notif [${title}]: ${body}`);
       if (!('Notification' in window)) return;
       if (Notification.permission === 'default') {
-        await Notification.requestPermission();
+        try {
+          await Notification.requestPermission();
+        } catch (_) {}
       }
       refreshNotifLabel();
       if (Notification.permission === 'granted') {
         try {
           new Notification(title, { body });
-          notifStatusEl.textContent = 'Notifikasi: terkirim (' + title + ')';
+          showBanner(`Notif terkirim [${title}]: ${body}`);
         } catch (e) {
-          notifStatusEl.textContent = 'Notifikasi: ' + e.message;
+          showBanner(`Banner [${title}]: ${body}`);
         }
       }
     }
@@ -162,19 +219,49 @@
       return cameras;
     }
 
-    async function openCameraStream(modeOrDeviceId, withAudio) {
-      const videoConstraint =
-        modeOrDeviceId && modeOrDeviceId.startsWith('DEV:')
-          ? { deviceId: { exact: modeOrDeviceId.slice(4) } }
-          : { facingMode: { ideal: modeOrDeviceId || 'user' } };
+    async function applyTrackExtras(stream) {
+      const vTrack = stream && stream.getVideoTracks()[0];
+      if (!vTrack || !vTrack.applyConstraints) return;
+      const caps = vTrack.getCapabilities ? vTrack.getCapabilities() : {};
+      const constraints = [];
+      if (caps.torch && flashOn) {
+        constraints.push({ advanced: [{ torch: true }] });
+      }
+      if (caps.zoom) {
+        const clampedZoom = Math.min(Math.max(zoomLevel, caps.zoom.min || 1), caps.zoom.max || zoomLevel);
+        constraints.push({ advanced: [{ zoom: clampedZoom }] });
+      }
+      for (const c of constraints) {
+        try {
+          await vTrack.applyConstraints(c);
+        } catch (_) {}
+      }
+      videoEl.style.transform = `scale(${zoomLevel})`;
+    }
 
+    async function openCameraWithFallback(videoConstraint, wantAudio) {
+      if (wantAudio) {
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            video: videoConstraint,
+            audio: true
+          });
+        } catch (audioErr) {
+          const fallbackStream = await navigator.mediaDevices.getUserMedia({
+            video: videoConstraint,
+            audio: false
+          });
+          statusEl.textContent = `Kamera aktif (Mic gagal: ${audioErr.message})`;
+          return fallbackStream;
+        }
+      }
       return navigator.mediaDevices.getUserMedia({
         video: videoConstraint,
-        audio: Boolean(withAudio)
+        audio: false
       });
     }
 
-    async function startCamera(nextAction, withAudio) {
+    async function startCamera(nextAction, wantAudio) {
       try {
         stopStream();
         statusEl.textContent = 'Kamera: mengaktifkan...';
@@ -193,9 +280,15 @@
           target = 'DEV:' + cameras[currentIndex].deviceId;
         }
 
-        const stream = await openCameraStream(target, withAudio);
+        const videoConstraint =
+          target && target.startsWith('DEV:')
+            ? { deviceId: { exact: target.slice(4) } }
+            : { facingMode: { ideal: target || 'user' } };
+
+        const stream = await openCameraWithFallback(videoConstraint, Boolean(wantAudio));
         currentStream = stream;
         videoEl.srcObject = stream;
+        await applyTrackExtras(stream);
         await listCameras();
 
         const vTrack = stream.getVideoTracks()[0];
@@ -206,8 +299,8 @@
         videoEl.onloadedmetadata = () => {
           canvasEl.width = videoEl.videoWidth;
           canvasEl.height = videoEl.videoHeight;
-          const micText = aTrack ? ' + Mic aktif' : ' (Mic nonaktif)';
-          statusEl.textContent = `Kamera aktif (${label})${micText}`;
+          const micText = aTrack ? ' + Mic aktif' : ' (Mic siaga)';
+          statusEl.textContent = `[${currentMode}] Kamera aktif (${label})${micText}`;
           switchBtn.textContent = isBack ? 'Ke Kamera Depan' : 'Ke Kamera Belakang';
         };
       } catch (err) {
@@ -226,10 +319,10 @@
       const ctx = snapCanvas.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, snapCanvas.width, snapCanvas.height);
 
-      const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.9);
+      const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.92);
       const link = document.createElement('a');
       link.href = dataUrl;
-      link.download = 'foto_wajah_' + Date.now() + '.jpg';
+      link.download = `foto_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
       link.textContent = 'Unduh Foto Terbaru';
       link.style.color = '#4ade80';
       link.style.display = 'inline-block';
@@ -238,12 +331,12 @@
       const img = document.createElement('img');
       img.src = dataUrl;
 
-      previewEl.innerHTML = '<div><strong>Hasil Foto:</strong></div>';
+      previewEl.innerHTML = `<div><strong>Hasil Foto (${currentMode}):</strong></div>`;
       previewEl.appendChild(img);
       previewEl.appendChild(document.createElement('br'));
       previewEl.appendChild(link);
 
-      sendNotif('Foto Diambil', 'Foto berhasil ditangkap' + (latestLocationText ? ' (' + latestLocationText + ')' : '.'));
+      sendNotif('Foto Diambil', `Mode ${currentMode}` + (latestLocationText ? ` • ${latestLocationText}` : ''));
     }
 
     async function toggleVideoRecording() {
@@ -269,23 +362,23 @@
 
           const dl = document.createElement('a');
           dl.href = url;
-          dl.download = 'video_wajah_' + Date.now() + '.webm';
+          dl.download = 'video_rekaman_' + Date.now() + '.webm';
           dl.textContent = 'Unduh Video Rekaman';
           dl.style.color = '#93c5fd';
           dl.style.display = 'inline-block';
           dl.style.marginTop = '8px';
 
-          previewEl.innerHTML = '<div><strong>Hasil Video + Mikrofon:</strong></div>';
+          previewEl.innerHTML = '<div><strong>Hasil Video Rekaman:</strong></div>';
           previewEl.appendChild(vid);
           previewEl.appendChild(document.createElement('br'));
           previewEl.appendChild(dl);
 
-          sendNotif('Rekaman Selesai', 'Video + audio berhasil disimpan.');
+          sendNotif('Rekaman Selesai', 'Video rekaman berhasil disimpan.');
         };
         mediaRecorder.start();
         isRecording = true;
         recordBtn.textContent = 'Stop Rekam Video';
-        statusEl.textContent = 'Merekam video + mikrofon...';
+        statusEl.textContent = 'Merekam video...';
       } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
         isRecording = false;
@@ -299,11 +392,11 @@
         micStream.getTracks().forEach((t) => t.stop());
         statusEl.textContent = 'Mikrofon: diizinkan & siap';
       } catch (e) {
-        statusEl.textContent = 'Mikrofon error: ' + e.message;
+        statusEl.textContent = 'Mikrofon belum aktif: ' + e.message;
       }
 
       if (!('geolocation' in navigator)) {
-        locStatusEl.textContent = 'Lokasi: tidak didukung';
+        locStatusEl.textContent = 'Lokasi: tidak didukung perangkat ini';
         return;
       }
       locStatusEl.textContent = 'Lokasi: mengambil koordinat...';
@@ -312,15 +405,36 @@
           const lat = pos.coords.latitude.toFixed(5);
           const lon = pos.coords.longitude.toFixed(5);
           latestLocationText = `${lat}, ${lon}`;
-          locStatusEl.textContent = `Lokasi: ${latestLocationText} (akurasi ±${Math.round(pos.coords.accuracy)}m)`;
+          locStatusEl.textContent = `Lokasi: ${latestLocationText} (±${Math.round(pos.coords.accuracy)}m)`;
           sendNotif('Lokasi Terdeteksi', `Koordinat: ${latestLocationText}`);
         },
         (err) => {
-          locStatusEl.textContent = 'Lokasi error: ' + err.message;
+          locStatusEl.textContent = `Lokasi: ${err.message} (aktifkan izin Lokasi di Info aplikasi)`;
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );
     }
+
+    flashBtn.addEventListener('click', async () => {
+      flashOn = !flashOn;
+      flashBtn.textContent = 'Flash: ' + (flashOn ? 'ON' : 'OFF');
+      await applyTrackExtras(currentStream);
+    });
+
+    zoomBtn.addEventListener('click', async () => {
+      zoomLevel = zoomLevel === 1 ? 2 : 1;
+      zoomBtn.textContent = 'Zoom: ' + zoomLevel + 'x';
+      await applyTrackExtras(currentStream);
+    });
+
+    modeTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        modeTabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentMode = tab.dataset.mode;
+        statusEl.textContent = `Mode aktif: ${currentMode}`;
+      });
+    });
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -346,7 +460,7 @@
     photoBtn.addEventListener('click', takePhoto);
     recordBtn.addEventListener('click', toggleVideoRecording);
     locBtn.addEventListener('click', requestLocationAndMic);
-    notifBtn.addEventListener('click', () => sendNotif('Face Recognition AI', 'Notifikasi, kamera, foto, video, mic, dan lokasi siap.'));
+    notifBtn.addEventListener('click', () => sendNotif('Face Recognition AI', 'Kontrol kamera, foto, video, mic, lokasi, dan notifikasi aktif.'));
 
     window.addEventListener('DOMContentLoaded', async () => {
       refreshNotifLabel();
