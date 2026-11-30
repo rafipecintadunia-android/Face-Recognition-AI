@@ -1,0 +1,67 @@
+# Contributing
+
+Thanks for your interest in contributing to CameraK!
+
+## Before You Start
+
+* Search existing issues to avoid duplicates.
+* For significant changes, open an issue to discuss the approach first.
+
+## Development Setup
+
+1. Clone the repository.
+2. Open the project in Android Studio or IntelliJ IDEA.
+3. Run checks locally before submitting (see Verifying changes):
+   `scripts/verify.sh`
+
+## Verifying changes
+
+`scripts/verify.sh` runs the same checks as CI and prints a GREEN or RED summary. It needs JDK 17 (found through `/usr/libexec/java_home -v 17` when `JAVA_HOME` is not 17) and the Android SDK (`ANDROID_HOME`, default `~/Library/Android/sdk`).
+
+* `scripts/verify.sh`
+* `scripts/verify.sh --quick`
+* `scripts/verify.sh --module qrScanner`
+* `scripts/verify.sh --only android`
+
+The Gradle log goes to `build/verify/<mode>-<timestamp>.log`, and the summary goes to `build/verify/summary.md` and `summary.json`. The run is RED if Gradle fails, if a test fails, or if a requested target ran zero tests. Results left over from earlier runs are ignored. The sample target runs the Sample's own tests (`:Sample:desktopTest`) and counts them as `Sample / sample`.
+
+**The publish step.** A `--full` run (and no narrower one) also publishes every published module and the BOM, unsigned, to `build/verify/m2`, which it empties first; nothing goes to `~/.m2` or Maven Central. The run is RED unless every coordinate a release uploads is there: each artifact's root and its `android`, `desktop`, `iosarm64` and `iossimulatorarm64` variants (`.module` and `.pom`) and the BOM's root, all under `GROUP`. Compiling the tests never builds the metadata compilations behind a root artifact, so only publishing shows they work. `./gradlew verifyAll` runs the same tasks without the summary.
+
+**Devices in CI.** `.github/workflows/device.yml` runs for `main`, `ci/desktop` and release tags, not for every pull request, because its iOS job needs a macOS runner as the harness does. On an Android emulator it runs the engine's device tests (`:cameraK-core:connectedDebugAndroidTest`), the Sample's device matrix over every section but photo plus the first 300 photo cases (front camera; the emulator's back camera hangs on a SPEED capture with flash), and a 500-open holder churn with memory sampled (`.github/ci/device-android.sh`). On an iOS simulator it builds the Sample with Xcode, runs the matrix (no cases without a camera) and a 20,000-cycle churn of starts that fail without a camera, and runs `leaks` on the app (`.github/ci/device-ios.sh`). `scripts/device_gate.py` fails the job on a FAILED or BLOCKED case, growth in the churn's memory or threads, a crash, or a root leak of any type but Skia's `GrOp`; the lint target runs its self-test (`:checkDeviceGateRules`). Capture on real hardware stays with `docs/device-checklist.md`.
+
+**Adding a lint check.** Register the task with `group = lintGroup` in the root build (in a module, `rootProject.extra["lintGroup"]`, which is `"camerak lint"`). `verifyAll` runs every task in that group when the lint target is selected, and writes their paths to `build/verify/lint-checks.txt`, which `verify_report.py` requires to have run and lists in the summary; no list is needed to add one. The checks that existed when the group became the only list are named in the root build's `requiredLintChecks`, so moving one out of the group fails the lint target instead of dropping it; remove a check from there only when deleting it.
+
+`scripts/test_lint_self_registration.sh` registers a probe check that way and fails unless `verify.sh --only lint` exits 0, runs the probe, writes the list in that run and names the probe in the summary. `scripts/test_lint_self_registration_guards.sh` checks that test against stale or failed evidence in a second, and `scripts/test_lint_minimum_set.sh` moves every required check out of the group and requires the lint target to fail naming each.
+
+**Test first.** A bug fix or behaviour change starts with a test that fails without the change. Run the harness and see it go RED for that test, then make the change and see it go GREEN. Do not loosen an assertion, widen a tolerance, delete a case or add an ignore to get a pass. If a test is wrong, say why in the PR.
+
+**Published classpath, and why there is no `buildHealth`.** Each library's `checkPublishedClasspath` (run by `verify.sh` whenever the desktop, android or ios target is selected, as `--full` and `--quick` do; `--only lint` does not run it) fails on a `*-platform` umbrella or native classifier jar on `desktopRuntimeClasspath`, a bytedeco binding the library does not import, a bytedeco `api` dependency no public signature exposes, and the specific libraries listed in the root build's `ClasspathRule` and `ApiExportRule` lists on the published and `*ApiElements` configurations. The dependency-analysis plugin (`com.autonomousapps.dependency-analysis`) is not wired in. Its 3.x line supports Gradle 9.4.1 and AGP 8.13.2, but in a Kotlin Multiplatform module it analyses only the `jvm` target and the `androidLibrary` target of `com.android.kotlin.multiplatform.library`. These modules use `com.android.library` with `androidTarget()`, and it does not analyse iOS, so it would check only the desktop target, which `checkPublishedClasspath` already covers for bytedeco. What neither covers: an unused dependency, or a used transitive one, that no rule names (for example `ocrPlugin` importing `org.bytedeco.javacpp.BytePointer` while getting `javacpp` only through the core's `api`); an `implementation` dependency that should be `api` because a public signature exposes it; and anything on the Android and iOS targets beyond the named rules. Revisit when the modules move to `com.android.kotlin.multiplatform.library`.
+
+**Screenshots.** Desktop goldens live in `cameraK/src/desktopTest/resources/goldens`. Paparazzi goldens live in `cameraKScreenshotTests/src/test/snapshots`. Both are compared pixel for pixel and recorded on macOS. After an intended UI change, re-record them and commit the new PNGs:
+`scripts/verify.sh --record-screenshots`
+
+When a comparison fails, the actual render and a diff are written to `cameraK/build/reports/screenshots-desktop/` and `cameraKScreenshotTests/build/paparazzi/failures/`.
+
+**Module build files.** The setup every published module shares lives once, in the convention plugins of the `build-logic/` included build: `camerak.kmp-library` (the four targets, Java 17, explicit API mode, ABI validation, `compileSdk` / `minSdk` from the catalog, Dokka), `camerak.publish` (vanniktech maven-publish, which reads the POM and signing settings from `gradle.properties`). A module's own build file keeps its dependencies and its Android namespace. The lint target rejects a published build file that sets `jvmToolchain`, `compileSdk`, `minSdk` or a Kotlin target, or applies the publish plugin itself (`checkCatalogHygiene`).
+
+**Public API and ABI dumps.** Every published module is compiled in explicit API mode, so each declaration states its visibility, and checks its ABI against the dumps committed under its `api/` directory (`api/android/*.api`, `api/desktop/*.api`, `api/*.klib.api`). Each `checkKotlinAbi` runs in the lint target, so an API change the dumps do not record fails `verify.sh`. After reviewing a change to the public API, rewrite the dumps and commit them with it:
+`./gradlew updateKotlinAbi`
+
+The lint target also rejects a public `data class`, a `Channel` or `MutableStateFlow` / `MutableSharedFlow` in a public signature, a public sealed type or enum whose KDoc does not open with `"Closed"` or `"Open"`, and an ABI dump that names an `atomicfu` type (`checkBuildGateRules`). ERROR-level deprecation hints are exempt.
+
+**Dependency verification.** Gradle checks the sha256 of every dependency it downloads against `gradle/verification-metadata.xml`. Any dependency change, a Dependabot update included, fails the build until the file is regenerated, in the same commit, over everything CI and a release resolve:
+
+* `rm gradle/verification-metadata.xml`
+* `./gradlew --write-verification-metadata sha256 --write-locks -Pcamerak.verify.publishRepo="$PUBLISH_REPO"`
+* `./gradlew --write-verification-metadata sha256 --dry-run publishLibraries`
+* `mv gradle/verification-metadata.dryrun.xml gradle/verification-metadata.xml`
+
+Starting without the file drops the entries nothing resolves any more; Gradle only ever adds to an existing one. The `verifyAll` run's `checkBuildIntegrity` fails on the missing file, and `--continue` runs everything else. `verifyAll` includes the sample target, which runs `:Sample:iosSimulatorArm64ResolveResourcesFromDependencies` and `:Sample:iosArm64ResolveResourcesFromDependencies`: what the Xcode build's Gradle phase (`embedAndSignAppleFrameworkForXcode`) resolves beyond the framework link, so the file also covers building `iosApp` in Xcode. The publish dry run adds what signing a release resolves; with `--dry-run` it uploads nothing and writes `verification-metadata.dryrun.xml`, the first run's file plus those entries. Review the diff before committing. CI runs on Apple silicon macOS, which is what the file covers; on another OS the desktop tests' bytedeco natives and the Kotlin/Native toolchain differ, so run the `verifyAll` command there and do not commit the result.
+
+The release entries come from a `--dry-run`, which resolves what signing needs but runs no task, so nothing has yet checked them against a real upload. The maintainer's first signed `UploadLibToCentral` run is that check: if it fails dependency verification, regenerate the file from that run's task set and commit it before tagging again.
+
+## Releasing
+
+A release is a pushed tag named `v` plus the `VERSION_NAME` in `gradle.properties` (for `2.0`, `v2.0`).
+
+`.github/workflows/UploadLibToCentral.yml` runs only for such tags: it first runs the whole of `build.yml` (`scripts/verify.sh --full`) on the tagged commit, then `scripts/check_release_tag.sh` refuses a tag that does not match `VERSION_NAME`, and the upload job waits in the `maven-central` environment.
