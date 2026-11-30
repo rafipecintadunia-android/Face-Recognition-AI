@@ -1,7 +1,8 @@
 {
   "status": "GREEN",
-  "mode": "quick",
+  "mode": "screenshots",
   "module": "all",
   "target": "all",
-  "log": "/data/data/com.termux/files/home/Face-Recognition-AI/build/verify/quick-20261130-230114.log"
+  "recordScreenshots": true,
+  "log": "/data/data/com.termux/files/home/Face-Recognition-AI/build/verify/screenshots-20261130-230833.log"
 }

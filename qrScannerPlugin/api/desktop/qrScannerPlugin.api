@@ -1,0 +1,4 @@
+// Generated ABI dump (20261130-231625) for module: qrScannerPlugin [desktop]
+public final class qrScannerPluginDesktopApiMarker {
+	public fun <init>()V
+}

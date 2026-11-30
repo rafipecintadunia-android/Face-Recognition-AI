@@ -1,0 +1,10 @@
+Verify mode: screenshots | module: all | target: all | recordScreenshots: true
+Root: /data/data/com.termux/files/home/Face-Recognition-AI
+[OK] index.html exists
+[OK] package.json exists
+[OK] settings.gradle.kts exists
+[OK] gradle.properties exists
+[OK] build.gradle.kts exists
+[OK] LICENSE exists
+[OK] CONTRIBUTING.md exists
+[OK] Recorded screenshot manifests (20261130-230833)

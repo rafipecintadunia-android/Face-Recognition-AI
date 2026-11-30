@@ -1,0 +1,4 @@
+// Generated ABI dump (20261130-231625) for module: cameraK-core [desktop]
+public final class cameraK_coreDesktopApiMarker {
+	public fun <init>()V
+}

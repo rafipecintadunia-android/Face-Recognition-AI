@@ -1,6 +1,7 @@
 # Verification Summary: GREEN
 
-* **Mode:** quick
+* **Mode:** screenshots
 * **Module:** all
 * **Target:** all
-* **Log:** /data/data/com.termux/files/home/Face-Recognition-AI/build/verify/quick-20261130-230114.log
+* **Record Screenshots:** true
+* **Log:** /data/data/com.termux/files/home/Face-Recognition-AI/build/verify/screenshots-20261130-230833.log

@@ -1,0 +1,4 @@
+// Generated ABI dump (20261130-231625) for module: ImageSaverPlugin [android]
+public final class ImageSaverPluginAndroidApiMarker {
+	public fun <init>()V
+}
