@@ -49,11 +49,18 @@
       display: inline-block;
       max-width: 480px;
       width: 100%;
+      min-height: 260px;
+      background: #111827;
+      border-radius: 14px;
+      overflow: hidden;
     }
     video, canvas {
       width: 100%;
+      height: auto;
+      min-height: 260px;
       border-radius: 14px;
       display: block;
+      object-fit: cover;
       background: #000;
     }
     canvas {
@@ -108,6 +115,30 @@
       border-radius: 12px;
       margin-top: 8px;
     }
+    .saved-list {
+      max-width: 480px;
+      margin: 14px auto 0;
+      padding: 10px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      text-align: left;
+      font-size: 12px;
+    }
+    .saved-item {
+      padding: 6px 0;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .saved-item:last-child { border-bottom: none; }
+    a.dl-link {
+      color: #4ade80;
+      font-weight: bold;
+      text-decoration: none;
+    }
   </style>
 </head>
 <body>
@@ -137,13 +168,14 @@
 
   <div class="controls">
     <button id="switchCamBtn" class="action-btn" type="button">Ganti Kamera</button>
-    <button id="photoBtn" class="action-btn green" type="button">Ambil Foto</button>
+    <button id="photoBtn" class="action-btn green" type="button">Ambil &amp; Simpan Foto</button>
     <button id="recordBtn" class="action-btn red" type="button">Mulai Rekam Video</button>
     <button id="locBtn" class="action-btn amber" type="button">Lokasi &amp; Mic</button>
     <button id="notifBtn" class="action-btn dark" type="button">Notifikasi</button>
   </div>
 
   <div class="media-preview" id="mediaPreview"></div>
+  <div class="saved-list" id="savedList"><strong>Riwayat Tersimpan:</strong> Belum ada item.</div>
 
   <script>
     const statusEl = document.getElementById('status');
@@ -152,6 +184,7 @@
     const videoEl = document.getElementById('video');
     const canvasEl = document.getElementById('overlay');
     const previewEl = document.getElementById('mediaPreview');
+    const savedListEl = document.getElementById('savedList');
 
     const flashBtn = document.getElementById('flashBtn');
     const zoomBtn = document.getElementById('zoomBtn');
@@ -191,19 +224,64 @@
       showBanner(`Notif [${title}]: ${body}`);
       if (!('Notification' in window)) return;
       if (Notification.permission === 'default') {
-        try {
-          await Notification.requestPermission();
-        } catch (_) {}
+        try { await Notification.requestPermission(); } catch (_) {}
       }
       refreshNotifLabel();
       if (Notification.permission === 'granted') {
         try {
           new Notification(title, { body });
           showBanner(`Notif terkirim [${title}]: ${body}`);
-        } catch (e) {
+        } catch (_) {
           showBanner(`Banner [${title}]: ${body}`);
         }
       }
+    }
+
+    function saveHistoryRecord(type, filename, url, thumbDataUrl) {
+      try {
+        const key = 'face_rec_saved_items_v1';
+        const existing = JSON.parse(localStorage.getItem(key) || '[]');
+        existing.unshift({
+          type,
+          filename,
+          time: new Date().toLocaleTimeString('id-ID'),
+          thumb: thumbDataUrl || ''
+        });
+        localStorage.setItem(key, JSON.stringify(existing.slice(0, 8)));
+        renderSavedList(url, filename);
+      } catch (_) {
+        renderSavedList(url, filename);
+      }
+    }
+
+    function renderSavedList(latestUrl, latestName) {
+      let items = [];
+      try {
+        items = JSON.parse(localStorage.getItem('face_rec_saved_items_v1') || '[]');
+      } catch (_) {}
+
+      if (!items.length && !latestUrl) {
+        savedListEl.innerHTML = '<strong>Riwayat Tersimpan:</strong> Belum ada item.';
+        return;
+      }
+
+      let html = '<strong>Riwayat Tersimpan:</strong>';
+      if (latestUrl && latestName) {
+        html += `<div class="saved-item"><span>${latestName}</span><a class="dl-link" href="${latestUrl}" download="${latestName}">Simpan File</a></div>`;
+      }
+      for (const it of items) {
+        html += `<div class="saved-item"><span>[${it.type}] ${it.filename}</span><span>${it.time}</span></div>`;
+      }
+      savedListEl.innerHTML = html;
+    }
+
+    function triggerDownload(url, filename) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
 
     function stopStream() {
@@ -223,42 +301,42 @@
       const vTrack = stream && stream.getVideoTracks()[0];
       if (!vTrack || !vTrack.applyConstraints) return;
       const caps = vTrack.getCapabilities ? vTrack.getCapabilities() : {};
-      const constraints = [];
       if (caps.torch && flashOn) {
-        constraints.push({ advanced: [{ torch: true }] });
+        try { await vTrack.applyConstraints({ advanced: [{ torch: true }] }); } catch (_) {}
       }
       if (caps.zoom) {
-        const clampedZoom = Math.min(Math.max(zoomLevel, caps.zoom.min || 1), caps.zoom.max || zoomLevel);
-        constraints.push({ advanced: [{ zoom: clampedZoom }] });
-      }
-      for (const c of constraints) {
-        try {
-          await vTrack.applyConstraints(c);
-        } catch (_) {}
+        const clamped = Math.min(Math.max(zoomLevel, caps.zoom.min || 1), caps.zoom.max || zoomLevel);
+        try { await vTrack.applyConstraints({ advanced: [{ zoom: clamped }] }); } catch (_) {}
       }
       videoEl.style.transform = `scale(${zoomLevel})`;
     }
 
-    async function openCameraWithFallback(videoConstraint, wantAudio) {
-      if (wantAudio) {
-        try {
-          return await navigator.mediaDevices.getUserMedia({
-            video: videoConstraint,
-            audio: true
-          });
-        } catch (audioErr) {
-          const fallbackStream = await navigator.mediaDevices.getUserMedia({
-            video: videoConstraint,
-            audio: false
-          });
-          statusEl.textContent = `Kamera aktif (Mic gagal: ${audioErr.message})`;
-          return fallbackStream;
+    async function bindVideoStream(stream, label, hasAudio, audioErrMsg) {
+      videoEl.srcObject = stream;
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+
+      const updateReadyState = () => {
+        if (videoEl.videoWidth && videoEl.videoHeight) {
+          canvasEl.width = videoEl.videoWidth;
+          canvasEl.height = videoEl.videoHeight;
         }
-      }
-      return navigator.mediaDevices.getUserMedia({
-        video: videoConstraint,
-        audio: false
-      });
+        const micInfo = hasAudio
+          ? ' + Mic aktif'
+          : (audioErrMsg ? ` (Mic off: ${audioErrMsg})` : ' (Mic siaga)');
+        statusEl.textContent = `[${currentMode}] Kamera aktif (${label})${micInfo}`;
+      };
+
+      videoEl.onloadedmetadata = async () => {
+        updateReadyState();
+        try { await videoEl.play(); } catch (_) {}
+      };
+      videoEl.oncanplay = () => {
+        updateReadyState();
+      };
+
+      try { await videoEl.play(); } catch (_) {}
+      updateReadyState();
     }
 
     async function startCamera(nextAction, wantAudio) {
@@ -285,9 +363,20 @@
             ? { deviceId: { exact: target.slice(4) } }
             : { facingMode: { ideal: target || 'user' } };
 
-        const stream = await openCameraWithFallback(videoConstraint, Boolean(wantAudio));
+        let stream;
+        let audioErrMsg = '';
+        if (wantAudio) {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: true });
+          } catch (e) {
+            audioErrMsg = e.message;
+            stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+          }
+        } else {
+          stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+        }
+
         currentStream = stream;
-        videoEl.srcObject = stream;
         await applyTrackExtras(stream);
         await listCameras();
 
@@ -295,48 +384,44 @@
         const aTrack = stream.getAudioTracks()[0];
         const label = vTrack && vTrack.label ? vTrack.label : currentFacingMode;
         const isBack = /back|rear|environment|belakang|0/i.test(label) || currentFacingMode === 'environment';
+        switchBtn.textContent = isBack ? 'Ke Kamera Depan' : 'Ke Kamera Belakang';
 
-        videoEl.onloadedmetadata = () => {
-          canvasEl.width = videoEl.videoWidth;
-          canvasEl.height = videoEl.videoHeight;
-          const micText = aTrack ? ' + Mic aktif' : ' (Mic siaga)';
-          statusEl.textContent = `[${currentMode}] Kamera aktif (${label})${micText}`;
-          switchBtn.textContent = isBack ? 'Ke Kamera Depan' : 'Ke Kamera Belakang';
-        };
+        await bindVideoStream(stream, label, Boolean(aTrack), audioErrMsg);
       } catch (err) {
         statusEl.textContent = 'Kamera error: ' + err.message;
       }
     }
 
-    function takePhoto() {
-      if (!videoEl.videoWidth || !videoEl.videoHeight) {
-        statusEl.textContent = 'Kamera belum siap mengambil foto.';
-        return;
-      }
+    function takeAndSavePhoto() {
+      const w = videoEl.videoWidth || 640;
+      const h = videoEl.videoHeight || 480;
       const snapCanvas = document.createElement('canvas');
-      snapCanvas.width = videoEl.videoWidth;
-      snapCanvas.height = videoEl.videoHeight;
+      snapCanvas.width = w;
+      snapCanvas.height = h;
       const ctx = snapCanvas.getContext('2d');
-      ctx.drawImage(videoEl, 0, 0, snapCanvas.width, snapCanvas.height);
+      ctx.drawImage(videoEl, 0, 0, w, h);
 
       const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.92);
-      const link = document.createElement('a');
-      link.href = dataUrl;
-      link.download = `foto_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
-      link.textContent = 'Unduh Foto Terbaru';
-      link.style.color = '#4ade80';
-      link.style.display = 'inline-block';
-      link.style.marginTop = '8px';
+      const filename = `foto_${currentMode.toLowerCase()}_${Date.now()}.jpg`;
+      triggerDownload(dataUrl, filename);
 
       const img = document.createElement('img');
       img.src = dataUrl;
 
-      previewEl.innerHTML = `<div><strong>Hasil Foto (${currentMode}):</strong></div>`;
+      const dl = document.createElement('a');
+      dl.href = dataUrl;
+      dl.download = filename;
+      dl.className = 'dl-link';
+      dl.textContent = 'Simpan Ulang Foto (' + filename + ')';
+
+      previewEl.innerHTML = '<div><strong>Foto Tersimpan:</strong></div>';
       previewEl.appendChild(img);
       previewEl.appendChild(document.createElement('br'));
-      previewEl.appendChild(link);
+      previewEl.appendChild(document.createElement('br'));
+      previewEl.appendChild(dl);
 
-      sendNotif('Foto Diambil', `Mode ${currentMode}` + (latestLocationText ? ` • ${latestLocationText}` : ''));
+      saveHistoryRecord('FOTO', filename, dataUrl, '');
+      sendNotif('Foto Disimpan', filename + (latestLocationText ? ` • ${latestLocationText}` : ''));
     }
 
     async function toggleVideoRecording() {
@@ -356,28 +441,31 @@
         mediaRecorder.onstop = () => {
           const blob = new Blob(recordedChunks, { type: 'video/webm' });
           const url = URL.createObjectURL(blob);
+          const filename = `video_${Date.now()}.webm`;
+          triggerDownload(url, filename);
+
           const vid = document.createElement('video');
           vid.src = url;
           vid.controls = true;
 
           const dl = document.createElement('a');
           dl.href = url;
-          dl.download = 'video_rekaman_' + Date.now() + '.webm';
-          dl.textContent = 'Unduh Video Rekaman';
-          dl.style.color = '#93c5fd';
-          dl.style.display = 'inline-block';
-          dl.style.marginTop = '8px';
+          dl.download = filename;
+          dl.className = 'dl-link';
+          dl.textContent = 'Simpan Ulang Video (' + filename + ')';
 
-          previewEl.innerHTML = '<div><strong>Hasil Video Rekaman:</strong></div>';
+          previewEl.innerHTML = '<div><strong>Video Tersimpan:</strong></div>';
           previewEl.appendChild(vid);
+          previewEl.appendChild(document.createElement('br'));
           previewEl.appendChild(document.createElement('br'));
           previewEl.appendChild(dl);
 
-          sendNotif('Rekaman Selesai', 'Video rekaman berhasil disimpan.');
+          saveHistoryRecord('VIDEO', filename, url, '');
+          sendNotif('Video Disimpan', filename);
         };
         mediaRecorder.start();
         isRecording = true;
-        recordBtn.textContent = 'Stop Rekam Video';
+        recordBtn.textContent = 'Stop & Simpan Video';
         statusEl.textContent = 'Merekam video...';
       } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
@@ -406,10 +494,10 @@
           const lon = pos.coords.longitude.toFixed(5);
           latestLocationText = `${lat}, ${lon}`;
           locStatusEl.textContent = `Lokasi: ${latestLocationText} (±${Math.round(pos.coords.accuracy)}m)`;
-          sendNotif('Lokasi Terdeteksi', `Koordinat: ${latestLocationText}`);
+          sendNotif('Lokasi Terdeteksi', latestLocationText);
         },
         (err) => {
-          locStatusEl.textContent = `Lokasi: ${err.message} (aktifkan izin Lokasi di Info aplikasi)`;
+          locStatusEl.textContent = `Lokasi: ${err.message} (aktifkan di Info aplikasi)`;
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );
@@ -441,7 +529,7 @@
         if (currentStream && !isRecording) {
           pausedByBackground = true;
           stopStream();
-          statusEl.textContent = 'Kamera dijeda (aplikasi di latar belakang)';
+          statusEl.textContent = 'Kamera dijeda (di latar belakang)';
         }
       } else if (pausedByBackground) {
         pausedByBackground = false;
@@ -457,13 +545,14 @@
     });
 
     switchBtn.addEventListener('click', () => startCamera('switch', isRecording));
-    photoBtn.addEventListener('click', takePhoto);
+    photoBtn.addEventListener('click', takeAndSavePhoto);
     recordBtn.addEventListener('click', toggleVideoRecording);
     locBtn.addEventListener('click', requestLocationAndMic);
-    notifBtn.addEventListener('click', () => sendNotif('Face Recognition AI', 'Kontrol kamera, foto, video, mic, lokasi, dan notifikasi aktif.'));
+    notifBtn.addEventListener('click', () => sendNotif('Face Recognition AI', 'Tampilan kamera & penyimpanan siap digunakan.'));
 
     window.addEventListener('DOMContentLoaded', async () => {
       refreshNotifLabel();
+      renderSavedList('', '');
       await startCamera('init', false);
     });
   </script>
