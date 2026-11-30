@@ -29,10 +29,16 @@
       top: 0;
       left: 0;
     }
+    #status, #notifStatus {
+      font-weight: bold;
+      margin: 10px 0;
+    }
     #status {
       color: #4ade80;
-      font-weight: bold;
-      margin: 12px 0;
+    }
+    #notifStatus {
+      color: #93c5fd;
+      font-size: 14px;
     }
     .controls {
       margin-top: 16px;
@@ -42,7 +48,7 @@
       flex-wrap: wrap;
     }
     button {
-      padding: 12px 20px;
+      padding: 12px 18px;
       font-size: 15px;
       font-weight: bold;
       color: #ffffff;
@@ -51,33 +57,73 @@
       border-radius: 10px;
       cursor: pointer;
     }
+    button.secondary {
+      background: #059669;
+    }
     button:active {
-      background: #1d4ed8;
+      opacity: 0.85;
     }
   </style>
 </head>
 <body>
   <h1>Face Recognition AI</h1>
   <div id="status">Memuat kamera...</div>
+  <div id="notifStatus">Notifikasi: mengecek izin...</div>
   <div class="container">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
   <div class="controls">
     <button id="switchCamBtn" type="button">Ganti ke Kamera Belakang</button>
+    <button id="notifBtn" class="secondary" type="button">Aktifkan &amp; Uji Notifikasi</button>
   </div>
 
   <script>
     const statusEl = document.getElementById('status');
+    const notifStatusEl = document.getElementById('notifStatus');
     const videoEl = document.getElementById('video');
     const canvasEl = document.getElementById('overlay');
     const switchBtn = document.getElementById('switchCamBtn');
+    const notifBtn = document.getElementById('notifBtn');
 
     let currentFacingMode = 'user';
     let currentStream = null;
     let cameras = [];
     let currentIndex = 0;
     let pausedByBackground = false;
+
+    function updateNotifStatusText() {
+      if (!('Notification' in window)) {
+        notifStatusEl.textContent = 'Notifikasi: tidak didukung browser ini';
+        return;
+      }
+      notifStatusEl.textContent = 'Notifikasi: ' + Notification.permission;
+    }
+
+    async function triggerNotification(title, body) {
+      if (!('Notification' in window)) {
+        notifStatusEl.textContent = 'Notifikasi: tidak didukung di WebView/browser ini';
+        return;
+      }
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+      updateNotifStatusText();
+
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(title, {
+            body,
+            silent: false
+          });
+          notifStatusEl.textContent = 'Notifikasi terkirim: ' + title;
+        } catch (err) {
+          notifStatusEl.textContent = 'Info notifikasi: ' + err.message;
+        }
+      } else {
+        notifStatusEl.textContent = 'Notifikasi belum diizinkan (' + Notification.permission + ')';
+      }
+    }
 
     function stopCurrentStream() {
       if (currentStream) {
@@ -176,7 +222,12 @@
       startCamera('next-device');
     });
 
+    notifBtn.addEventListener('click', async () => {
+      await triggerNotification('Face Recognition AI', 'Sistem notifikasi aktif dan siap digunakan.');
+    });
+
     window.addEventListener('DOMContentLoaded', async () => {
+      updateNotifStatusText();
       await startCamera('user');
     });
   </script>
