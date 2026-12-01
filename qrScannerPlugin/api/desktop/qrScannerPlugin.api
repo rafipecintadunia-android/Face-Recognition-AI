@@ -1,4 +1,94 @@
-// Generated ABI dump (20261130-231625) for module: qrScannerPlugin [desktop]
-public final class qrScannerPluginDesktopApiMarker {
-	public fun <init>()V
+public final class dev/kashifmehmood/camerak/qrscanner/Barcode {
+	public static final field $stable I
+	public synthetic fun <init> (Ljava/lang/String;[BLjava/lang/String;Ldev/kashifmehmood/camerak/frames/FrameRect;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBoundingBox ()Ldev/kashifmehmood/camerak/frames/FrameRect;
+	public final fun getFormat-4d04PNg ()Ljava/lang/String;
+	public final fun getRawBytes ()[B
+	public final fun getRawValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
+
+public final class dev/kashifmehmood/camerak/qrscanner/BarcodeFormat {
+	public static final field Companion Ldev/kashifmehmood/camerak/qrscanner/BarcodeFormat$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Ldev/kashifmehmood/camerak/qrscanner/BarcodeFormat;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/BarcodeFormat$Companion {
+	public final fun getAZTEC-4d04PNg ()Ljava/lang/String;
+	public final fun getCODABAR-4d04PNg ()Ljava/lang/String;
+	public final fun getCODE_128-4d04PNg ()Ljava/lang/String;
+	public final fun getCODE_39-4d04PNg ()Ljava/lang/String;
+	public final fun getCODE_93-4d04PNg ()Ljava/lang/String;
+	public final fun getDATA_MATRIX-4d04PNg ()Ljava/lang/String;
+	public final fun getEAN_13-4d04PNg ()Ljava/lang/String;
+	public final fun getEAN_8-4d04PNg ()Ljava/lang/String;
+	public final fun getEntries ()Ljava/util/List;
+	public final fun getITF-4d04PNg ()Ljava/lang/String;
+	public final fun getPDF_417-4d04PNg ()Ljava/lang/String;
+	public final fun getQR_CODE-4d04PNg ()Ljava/lang/String;
+	public final fun getUPC_A-4d04PNg ()Ljava/lang/String;
+	public final fun getUPC_E-4d04PNg ()Ljava/lang/String;
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/QRScannerConfig {
+	public static final field $stable I
+	public final fun copy (Lkotlin/jvm/functions/Function1;)Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfirmations ()I
+	public final fun getDedupeWindow-UwyO8pc ()J
+	public final fun getFormats ()Ljava/util/Set;
+	public final fun getMaxFps ()F
+	public final fun getRegion ()Ldev/kashifmehmood/camerak/frames/FrameRect;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/QRScannerConfig$Builder {
+	public static final field $stable I
+	public final fun getConfirmations ()I
+	public final fun getDedupeWindow-UwyO8pc ()J
+	public final fun getFormats ()Ljava/util/Set;
+	public final fun getMaxFps ()F
+	public final fun getRegion ()Ldev/kashifmehmood/camerak/frames/FrameRect;
+	public final fun setConfirmations (I)V
+	public final fun setDedupeWindow-LRDsOJo (J)V
+	public final fun setFormats (Ljava/util/Set;)V
+	public final fun setMaxFps (F)V
+	public final fun setRegion (Ldev/kashifmehmood/camerak/frames/FrameRect;)V
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/QRScannerConfigKt {
+	public static final fun QRScannerConfig (Lkotlin/jvm/functions/Function1;)Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;
+	public static synthetic fun QRScannerConfig$default (Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/QRScannerPlugin : dev/kashifmehmood/camerak/state/CameraKPlugin {
+	public static final field $stable I
+	public fun <init> (Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;)V
+	public synthetic fun <init> (Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getConfig ()Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;
+	public fun getId ()Ljava/lang/String;
+	public fun getNeedsFrames ()Z
+	public final fun getResults ()Lkotlinx/coroutines/flow/Flow;
+	public final fun getStatus ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun onAttach (Ldev/kashifmehmood/camerak/plugin/CameraKPluginContext;)V
+	public fun onDetach ()V
+	public final fun pause ()V
+	public final fun resume ()V
+}
+
+public final class dev/kashifmehmood/camerak/qrscanner/QRScannerPluginKt {
+	public static final fun rememberQRScannerPlugin (Ldev/kashifmehmood/camerak/qrscanner/QRScannerConfig;Landroidx/compose/runtime/Composer;II)Ldev/kashifmehmood/camerak/qrscanner/QRScannerPlugin;
+}
+
