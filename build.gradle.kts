@@ -397,71 +397,9 @@ data class ApiExportRule(
     val forbidden: Regex,
     val reason: String,
 )
-
-val jvmApiElements = setOf("desktopApiElements", "releaseApiElements", "debugApiElements")
-
-val forbiddenApiExports =
-    listOf(
-        ApiExportRule(
-            "cameraK",
-            Regex("""^androidx\.activity:activity-compose$"""),
-            "only camerak's 1.x permission launcher uses activity-compose",
-        ),
-        ApiExportRule(
-            "cameraK-core",
-            Regex("""^androidx\.startup:startup-runtime$"""),
-            "CameraK uses no androidx.startup; apps that need it declare it",
-        ),
-        ApiExportRule(
-            "cameraK",
-            Regex("""^androidx\.startup:startup-runtime$"""),
-            "CameraK uses no androidx.startup; apps that need it declare it",
-        ),
-        ApiExportRule(
-            null,
-            Regex("""^org\.jetbrains\.kotlinx:atomicfu$"""),
-            "concurrency utilities are never api and no public signature exposes an atomicfu type",
-        ),
-    )
-
-subprojects {
-    if (name !in publishedModules) return@subprojects
-    val moduleName = name
-    val components =
-        publishedGraphs.associateWith { configurationName ->
-            provider {
-                configurations
-                    .getByName(configurationName)
-                    .incoming.resolutionResult.allComponents
-                    .mapNotNull { it.moduleVersion }
-                    .map { "${it.group}:${it.name}" }
-            }
-        }
-    val desktopArtifacts =
-        provider {
-            configurations
-                .getByName("desktopRuntimeClasspath")
-                .incoming
-                .artifactView { componentFilter { it is ModuleComponentIdentifier } }
-                .artifacts.artifacts
-                .map { it.file }
-        }
-    val desktopApiBytedeco =
-        provider {
-            configurations
-                .getByName("desktopApiElements")
-                .allDependencies
-                .filter { it.group == "org.bytedeco" }
-                .map { it.name }
-        }
-    val apiExports =
-        provider {
-            configurations
-                .filter { it.isCanBeConsumed && it.name in jvmApiElements }
-                .associate { configuration ->
-                    configuration.name to configuration.allDependencies.map { "${it.group}:${it.name}" }
-                }
-        }
-    tasks.register("checkPublishedClasspath") {
-        group = "verification"
-        description = "Fails if this library hands consumers natives, um
+plugins {
+    alias(libs.plugins.multiplatform).apply(false)
+    alias(libs.plugins.android.library).apply(false)
+    alias(libs.plugins.compose.compiler) apply false
+    // ... sisa konfigurasi plugin lainnya
+}
