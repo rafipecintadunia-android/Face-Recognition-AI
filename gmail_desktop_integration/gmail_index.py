@@ -141,9 +141,10 @@ def main() -> None:
 
     p_lookup = sub.add_parser("lookup", help="Cari modul berdasarkan topik atau nomor chapter")
     p_lookup.add_argument("--query", required=True, help="Topik atau nama chapter")
+    p_lookup.add_argument("--dir", default=default_dir)
 
     args = parser.parse_args()
-    src_dir = Path(args.dir)
+    src_dir = Path(getattr(args, "dir", default_dir))
 
     if args.cmd == "build":
         info = build_index(src_dir, Path(args.json_out), Path(args.md_out))
