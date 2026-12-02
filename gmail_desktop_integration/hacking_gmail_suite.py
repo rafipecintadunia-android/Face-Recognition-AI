@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
 import email
 from email.header import decode_header
+from email.message import EmailMessage
 from email.utils import getaddresses
 import hashlib
 import imaplib
@@ -10,6 +12,8 @@ import mailbox
 import os
 from pathlib import Path
 import re
+import smtplib
+import ssl
 
 
 GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}
@@ -168,6 +172,76 @@ def cmd_export(email_user: str, app_password: str, mailbox_name: str, limit: int
     print(f"  - JSON : {json_file}")
 
 
+def load_exported_messages(json_file: Path) -> list[dict]:
+    if not json_file.is_file():
+        raise FileNotFoundError(f"Berkas ekspor tidak ditemukan: {json_file}")
+    payload = json.loads(json_file.read_text(encoding="utf-8"))
+    msgs = payload.get("messages", []) if isinstance(payload, dict) else []
+    return [m for m in msgs if isinstance(m, dict)]
+
+
+def cmd_summary(json_file: Path) -> None:
+    msgs = load_exported_messages(json_file)
+    senders = Counter(m.get("canonical_from") or m.get("from") or "(unknown)" for m in msgs)
+    print(f"File ekspor  : {json_file}")
+    print(f"Total pesan  : {len(msgs)}")
+    print("Top pengirim :")
+    for sender, cnt in senders.most_common(5):
+        print(f"  - {sender}: {cnt} pesan")
+
+
+def cmd_filter(json_file: Path, sender_q: str, subject_q: str, limit: int) -> None:
+    msgs = load_exported_messages(json_file)
+    sq = (sender_q or "").strip().lower()
+    tq = (subject_q or "").strip().lower()
+    matched: list[dict] = []
+    for m in msgs:
+        f_val = f"{m.get('from', '')} {m.get('canonical_from', '')}".lower()
+        s_val = str(m.get("subject", "")).lower()
+        if sq and sq not in f_val:
+            continue
+        if tq and tq not in s_val:
+            continue
+        matched.append(m)
+        if limit > 0 and len(matched) >= limit:
+            break
+    print(f"Ditemukan {len(matched)} pesan cocok:")
+    for m in matched:
+        print(f"  [#{m.get('id', '?')}] {m.get('subject', '')} | dari: {m.get('from', '')}")
+
+
+def cmd_send(email_user: str, app_password: str, to_addr: str, subject: str, body: str, send: bool) -> None:
+    if not send:
+        print("[DRY-RUN] Pesan belum dikirim (tambahkan --send untuk mengirim):")
+        print(f"  From    : {email_user}")
+        print(f"  To      : {to_addr}")
+        print(f"  Subject : {subject}")
+        print(f"  Body    : {body}")
+        return
+
+    msg = EmailMessage()
+    msg["From"] = email_user
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    msg.set_content(body)
+
+    context = ssl.create_default_context()
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+        server.login(email_user, app_password)
+        server.send_message(msg)
+    print(f"Berhasil dikirim ke {to_addr} dengan subjek '{subject}'.")
+
+
+def cmd_audit(base_dir: Path) -> None:
+    sensitive_ext = {".json", ".mbox", ".html"}
+    root_hits = [p.name for p in sorted(base_dir.iterdir()) if p.is_file() and p.suffix in sensitive_ext]
+    out_dir = base_dir / "outputs"
+    out_count = len(list(out_dir.glob("*"))) if out_dir.is_dir() else 0
+    print(f"Audit direktori : {base_dir}")
+    print(f"Output tersimpan: {out_count} berkas di {out_dir}")
+    print(f"Sisa .json/.mbox/.html di root: {root_hits if root_hits else 'Bersih (0)'}")
+
+
 def cmd_bundle(base_dir: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     py_files = sorted(base_dir.glob("*.py"))
@@ -209,6 +283,7 @@ def main() -> None:
 
     default_dir = Path.home() / "gmail_desktop_integration"
     default_out = default_dir / "outputs"
+    default_json = default_out / "suite_export.json"
 
     p_st = sub.add_parser("status", help="Lihat status seluruh modul")
     p_st.add_argument("--dir", default=str(default_dir))
@@ -222,6 +297,24 @@ def main() -> None:
     p_ex.add_argument("--limit", type=int, default=10)
     p_ex.add_argument("--dir", default=str(default_dir))
     p_ex.add_argument("--out-dir", default=str(default_out))
+
+    p_sm = sub.add_parser("summary", help="Ringkasan statistik dari berkas JSON hasil ekspor")
+    p_sm.add_argument("--file", default=str(default_json))
+
+    p_fl = sub.add_parser("filter", help="Saring pesan pada JSON hasil ekspor berdasarkan pengirim/subjek")
+    p_fl.add_argument("--file", default=str(default_json))
+    p_fl.add_argument("--from", dest="sender_q", default="")
+    p_fl.add_argument("--subject", dest="subject_q", default="")
+    p_fl.add_argument("--limit", type=int, default=15)
+
+    p_sd = sub.add_parser("send", help="Kirim email singkat via SMTP SSL (default dry-run)")
+    p_sd.add_argument("--to", required=True)
+    p_sd.add_argument("--subject", required=True)
+    p_sd.add_argument("--body", required=True)
+    p_sd.add_argument("--send", action="store_true", help="Kirim sungguhan (tanpa ini = dry-run)")
+
+    p_au = sub.add_parser("audit", help="Periksa kebersihan direktori skrip & berkas keluaran")
+    p_au.add_argument("--dir", default=str(default_dir))
 
     p_bu = sub.add_parser("bundle", help="Satukan seluruh skrip .py menjadi satu berkas Markdown")
     p_bu.add_argument("--dir", default=str(default_dir))
@@ -244,6 +337,18 @@ def main() -> None:
         if not user or not pwd:
             raise SystemExit("Set GMAIL_USER dan GMAIL_APP_PASSWORD terlebih dahulu.")
         cmd_export(user, pwd, args.mailbox, args.limit, Path(args.out_dir))
+    elif args.cmd == "summary":
+        cmd_summary(Path(args.file))
+    elif args.cmd == "filter":
+        cmd_filter(Path(args.file), args.sender_q, args.subject_q, args.limit)
+    elif args.cmd == "send":
+        user = os.environ.get("GMAIL_USER", "").strip()
+        pwd = os.environ.get("GMAIL_APP_PASSWORD", "").strip()
+        if not user or not pwd:
+            raise SystemExit("Set GMAIL_USER dan GMAIL_APP_PASSWORD terlebih dahulu.")
+        cmd_send(user, pwd, args.to, args.subject, args.body, args.send)
+    elif args.cmd == "audit":
+        cmd_audit(base_dir)
     elif args.cmd == "bundle":
         cmd_bundle(base_dir, Path(args.out_dir))
     elif args.cmd == "search":
