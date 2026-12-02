@@ -1,4 +1,7 @@
-Plugins {
+
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+plugins {
     alias(libs.plugins.multiplatform).apply(false)
     alias(libs.plugins.android.library).apply(false)
     alias(libs.plugins.compose.compiler) apply false
@@ -55,7 +58,6 @@ val libraryModules =
 // of them; checkTestOnlyDependencies names the one exception.
 val testFixtureModules = listOf("cameraK-testing")
 val publishedModules = libraryModules + testFixtureModules
-
 // Published modules that are a resource jar: java-library, no Kotlin. They take the coordinates, the BOM,
 // the publish step and the POM checks, and none of the Kotlin, Android, ABI or classpath gates, which read
 // publishedModules. ocrTessdata is camerak-ocr-tessdata-eng, Tesseract's English model for desktop OCR.
@@ -131,8 +133,9 @@ project(":$bomModule") {
         }
     }
 }
-// The publish step of scripts/verify.sh --full: every published module and the BOM publish, unsigned, to a scratch repository under build/verify, and verify_report.py checks
-// that every coordinate in publishedCoordinatesFile is there. Compiling the tests never builds what a
+
+// The publish step of scripts/verify.sh --full: every published module and the BOM publish, unsigned, to a scratch repo
+// so verify_report.py can check that every coordinate in publishedCoordinatesFile is there. Compiling the tests never builds what a
 // release uploads (the metadata compilations behind each root artifact), so only publishing shows it.
 val verifyPublishRepository = providers.gradleProperty("camerak.verify.publishRepo").orNull
 // Gradle names the publish task after the repository: publishAllPublicationsToVerifyScratchRepository.
@@ -211,7 +214,7 @@ fun csvProperty(name: String): List<String>? =
 
 val verifyModules = csvProperty("camerak.verify.modules") ?: publishedModules
 (verifyModules - publishedModules).let { unknown ->
-    require(unknown.isEmpty()) { "Unknown module(s) $unknown; expected one of $publishedModules" }
+    require(unknown.isEmpty()) { "Unknown module(s) $unknown; expected one of$publishedModules" }
 }
 
 // Screenshots exist only for cameraK, and the Sample build depends on every module, so those two
@@ -228,11 +231,11 @@ val verifyTargets = csvProperty("camerak.verify.targets") ?: allVerifyTargets.fi
 val recordScreenshots = providers.gradleProperty("camerak.recordScreenshots").orNull.toBoolean()
 
 (verifyTargets - allVerifyTargets).let { unknown ->
-    require(unknown.isEmpty()) { "Unknown target(s) $unknown; expected one of $allVerifyTargets" }
+    require(unknown.isEmpty()) { "Unknown target(s) $unknown; expected one of$allVerifyTargets" }
 }
 verifyTargets.filterNot(::targetApplies).let { inapplicable ->
     require(inapplicable.isEmpty()) {
-        "Target(s) $inapplicable do not apply to module(s) $verifyModules: screenshots needs cameraK, " +
+        "Target(s) $inapplicable do not apply to module(s)$verifyModules: screenshots needs cameraK, " +
             "sample needs every module"
     }
 }
@@ -290,116 +293,6 @@ subprojects {
         description = "Fails if a test library is on a classpath a published variant hands to consumers"
         doLast {
             val leaks = testOnlyLeaks(moduleName, components.mapValues { (_, graph) -> graph.get() })
-            check(leaks.isEmpty()) { "Test-only libraries on a published classpath:\n" + leaks.joinToString("\n") }
-        }
-    }
-}
+            check(leaks.isEmpty()) { "Test-only libraries on a published classpath:\n" + leaks.joinToString
+o
 
-// What a published library hands consumers. Desktop apps get the bytedeco Java bindings a library
-// imports and choose their own natives: a *-platform umbrella or a native classifier jar would ship
-// every OS's binaries to every app. ocrPlugin alone imports Tesseract and Leptonica.
-val nativeClassifierJar = Regex("""-(linux|macosx|windows|android|ios)-[a-z0-9_]+\.jar$""")
-val coreBytedecoBindings = setOf("javacv", "javacpp", "ffmpeg", "videoinput")
-val bytedecoBindings =
-    publishedModules.associateWith {
-        if (it == "ocrPlugin") coreBytedecoBindings + setOf("tesseract", "leptonica") else coreBytedecoBindings
-    }
-
-// Consumers compile against what a library declares api. Core's public signatures expose javacv's
-// FrameGrabber, whose Frame is built on javacpp; no public signature exposes FFmpeg or videoInput.
-// camerak and camerak-testing reach javacv only through api(project(":cameraK-core")).
-val exportedBytedeco = mapOf("cameraK-core" to setOf("javacv", "javacpp"))
-
-// The artifacts camerak-core may not hand consumers: Compose, and the AndroidX libraries that exist
-// for it. Compose UI lives in camerak.
-val composeArtifacts =
-    listOf(
-        Regex("""^androidx\.compose\."""),
-        Regex("""^org\.jetbrains\.compose\."""),
-        Regex("""^org\.jetbrains\.skiko:"""),
-        Regex("""^androidx\.activity:activity-compose$"""),
-        Regex("""^(org\.jetbrains\.)?androidx\.lifecycle:lifecycle-[a-z-]*compose"""),
-        Regex("""^androidx\.camera:camera-compose$"""),
-        Regex("""^androidx\.camera\.viewfinder:viewfinder-compose$"""),
-    )
-
-data class ClasspathRule(
-    val module: String,
-    val configurations: List<String>,
-    val forbidden: Regex,
-    val reason: String,
-)
-
-// The rules 1.x held cameraK to. camerak's graph contains camerak-core's, and it may not add these either.
-fun coreClasspathRules(module: String) =
-    listOf(
-        ClasspathRule(module, publishedGraphs, Regex("""^io\.coil-kt"""), "core imports no Coil"),
-        ClasspathRule(module, publishedGraphs, Regex("""^io\.ktor:"""), "core imports no Ktor"),
-        ClasspathRule(
-            module,
-            publishedGraphs,
-            Regex("""^com\.google\.zxing:"""),
-            "core imports no ZXing; qrScannerPlugin declares the ZXing it uses",
-        ),
-        ClasspathRule(
-            module,
-            publishedGraphs,
-            Regex("""^androidx\.camera:camera-extensions$"""),
-            "core imports no androidx.camera.extensions",
-        ),
-        ClasspathRule(
-            module,
-            publishedGraphs,
-            Regex("""^co\.touchlab:kermit"""),
-            "CameraK logs through CameraKLogger",
-        ),
-    )
-
-val forbiddenOnPublishedClasspath =
-    listOf(
-        ClasspathRule(
-            "analyzerPlugin",
-            listOf("releaseRuntimeClasspath"),
-            Regex("""^com\.google\.mlkit:"""),
-            "analyzerPlugin imports no ML Kit",
-        ),
-        ClasspathRule(
-            "qrScannerPlugin",
-            listOf("desktopRuntimeClasspath"),
-            Regex("""^com\.google\.zxing:javase$"""),
-            "the desktop scanner reads luminance through zxing core; javase is test-only",
-        ),
-    ) + coreClasspathRules("cameraK-core") + coreClasspathRules("cameraK") +
-        composeArtifacts.map {
-            ClasspathRule("cameraK-core", publishedGraphs, it, "camerak-core is Compose-free; Compose UI is in camerak")
-        } +
-        // camerak-testing exports kotlinx-coroutines-test, which takes over Dispatchers.Main in any app
-        // whose runtime classpath it reaches (#165), so no other published module may depend on it.
-        (publishedModules - testFixtureModules).map {
-            ClasspathRule(
-                it,
-                publishedGraphs,
-                Regex(
-                    "^${Regex.escape(providers.gradleProperty("GROUP").get())}:camerak-testing$",
-                    RegexOption.IGNORE_CASE,
-                ),
-                "camerak-testing is for test source sets only",
-            )
-        }
-
-// Consumers compile against every dependency a library declares api, so api is only for libraries
-// whose types its public signatures expose. A rule names a library (null for every library) and a
-// dependency that must not be on its JVM or Android *ApiElements configurations. Only there does the
-// scope matter: the Kotlin Gradle plugin puts implementation dependencies on the Kotlin/Native and
-// metadata ApiElements too, because a klib's dependencies are needed to compile against it.
-data class ApiExportRule(
-    val module: String?,
-    val forbidden: Regex,
-    val reason: String,
-)
-plugins {
-    alias(libs.plugins.multiplatform).apply(false)
-    alias(libs.plugins.android.library).apply(false)
-    alias(libs.plugins.compose.compiler) apply false
-    // ... sisa konfigurasi plugin lainnya
-}
